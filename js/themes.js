@@ -169,8 +169,8 @@
     var gridBottom = showNotes ? notesY - notesGap : footerY - footerGap;
     var gridH = gridBottom - gridY; // 252.4 mm without notes (~4.95 mm/slot)
 
-    var timeColW = 13.5;
-    var dayColW = (contentW - timeColW) / 3;
+    var timeColW = 0;
+    var dayColW = contentW / 3;
 
     var startMinutes = cfg.startMinutes !== undefined ? Number(cfg.startMinutes) : 450;
     var endMinutes = cfg.endMinutes !== undefined ? Number(cfg.endMinutes) : 1200;

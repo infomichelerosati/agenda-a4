@@ -120,16 +120,7 @@
 
     // Day headers + grid unified table box
     var tableH = layout.dayHeaderH + layout.gridH;
-    var dayHeadersHtml =
-      '<div class="sheet-ora-head" style="width:' +
-      layout.timeColW +
-      'mm;background:' +
-      theme.primary +
-      ';color:' +
-      theme.primaryText +
-      ';border-right:0.35mm solid ' +
-      theme.borderOuter +
-      ';">ORA</div>';
+    var dayHeadersHtml = '';
 
     for (var d = 0; d < page.days.length; d++) {
       var day = page.days[d];
@@ -138,7 +129,7 @@
       var dayColor = isHoliday ? theme.holidayText : theme.accentText;
       var numColor = isHoliday ? theme.holidayText : theme.timeHourText;
       var borderRight =
-        d < 2 ? 'border-right:0.26mm solid ' + theme.borderHour + ';' : '';
+        d < 2 ? 'border-right:0.32mm solid ' + theme.borderOuter + ';' : '';
       var topBar = isHoliday
         ? 'box-shadow:inset 0 1mm 0 0 ' + theme.holidayText + ';'
         : '';
@@ -203,14 +194,23 @@
         : slot.isHalf
         ? 'slot-time-half'
         : 'slot-time-quarter';
-      var timeColor = slot.isHour
-        ? theme.timeHourText
-        : slot.isHalf
-        ? theme.timeSubText
-        : theme.mutedText;
+      var timeColor = slot.isHour ? theme.timeHourText : theme.timeSubText;
 
       var fontSizeOverride =
         layout.rowH < 4.2 && slot.isHour ? 'font-size:6.5pt;' : '';
+
+      var inlineTimeHtml =
+        '<span class="slot-inline-time ' +
+        timeClass +
+        '" style="color:' +
+        timeColor +
+        ';' +
+        fontSizeOverride +
+        '">' +
+        slot.label +
+        '</span>';
+
+      var colBorder = 'border-right:0.32mm solid ' + theme.borderOuter + ';';
 
       rowsHtml +=
         '<div class="sheet-grid-row" style="background:' +
@@ -218,26 +218,19 @@
         ';' +
         topBorderStyle +
         '">' +
-        '<div class="sheet-time-cell ' +
-        timeClass +
-        '" style="width:' +
-        layout.timeColW +
-        'mm;color:' +
-        timeColor +
-        ';border-right:0.35mm solid ' +
-        theme.borderOuter +
-        ';' +
-        fontSizeOverride +
+        '<div class="sheet-slot-cell" style="' +
+        colBorder +
         '">' +
-        slot.label +
+        inlineTimeHtml +
         '</div>' +
-        '<div class="sheet-slot-cell" style="border-right:0.26mm solid ' +
-        theme.borderHour +
-        ';"></div>' +
-        '<div class="sheet-slot-cell" style="border-right:0.26mm solid ' +
-        theme.borderHour +
-        ';"></div>' +
-        '<div class="sheet-slot-cell"></div>' +
+        '<div class="sheet-slot-cell" style="' +
+        colBorder +
+        '">' +
+        inlineTimeHtml +
+        '</div>' +
+        '<div class="sheet-slot-cell">' +
+        inlineTimeHtml +
+        '</div>' +
         '</div>';
     }
 

@@ -488,20 +488,13 @@
       );
     }
 
-    // 2. Day Headers (ORA + 3 Days)
+    // 2. Day Headers (3 Days)
     var dy = layout.dayHeaderY;
     var dh = layout.dayHeaderH;
-    pdf.rectFill(x0, dy, layout.timeColW, dh, theme.primary);
-    pdf.text('ORA', x0 + layout.timeColW / 2, centeredBaseline(dy + dh / 2, 7.5), {
-      font: 'F2',
-      size: 7.5,
-      color: theme.primaryText,
-      align: 'center'
-    });
 
     for (var c = 0; c < page.days.length; c++) {
       var day = page.days[c];
-      var colX = x0 + layout.timeColW + c * layout.dayColW;
+      var colX = x0 + c * layout.dayColW;
       var isHoliday = Boolean(config.showHolidays && day.holiday);
 
       pdf.rectFill(
@@ -564,8 +557,6 @@
     var gy = layout.gridY;
     var slots = layout.slots;
     var rowH = layout.rowH;
-    var gridStartX = x0 + layout.timeColW;
-    var daysW = w - layout.timeColW;
 
     // Alternating hour backgrounds
     if (config.alternateHours) {
@@ -576,7 +567,7 @@
       }
     }
 
-    // Subtle tint in ORA column header separator line
+    // Header / grid separator line
     pdf.line(x0, gy, x0 + w, gy, theme.borderOuter, 0.35);
 
     // Horizontal slot dividers
@@ -598,32 +589,32 @@
       pdf.line(x0, lineY, x0 + w, lineY, strokeColor, strokeW);
     }
 
-    // Time labels
+    // Time labels integrated inside every day column (bold and clearly marked)
     for (var t = 0; t < slots.length; t++) {
       var sl = slots[t];
       var centerY = gy + t * rowH + rowH / 2;
-      var fSize = sl.isHour ? 7.6 : (sl.isHalf ? 6.6 : 5.9);
-      var fId = sl.isHour ? 'F2' : 'F1';
-      var fColor = sl.isHour
-        ? theme.timeHourText
-        : (sl.isHalf ? theme.timeSubText : theme.mutedText);
+      var fSize = sl.isHour ? 7.6 : (sl.isHalf ? 6.6 : 6.0);
+      var fColor = sl.isHour ? theme.timeHourText : theme.timeSubText;
 
       // Guard font size on very compact custom ranges
       if (rowH < 4.2 && fSize > 6.5) fSize = 6.5;
 
-      pdf.text(sl.label, x0 + layout.timeColW / 2, centeredBaseline(centerY, fSize), {
-        font: fId,
-        size: fSize,
-        color: fColor,
-        align: 'center'
-      });
+      var baselineY = centeredBaseline(centerY, fSize);
+      for (var dc = 0; dc < page.days.length; dc++) {
+        var labelX = x0 + dc * layout.dayColW + 1.8;
+        pdf.text(sl.label, labelX, baselineY, {
+          font: 'F2',
+          size: fSize,
+          color: fColor,
+          align: 'left'
+        });
+      }
     }
 
-    // Vertical column dividers
-    pdf.line(gridStartX, dy, gridStartX, layout.gridBottom, theme.borderOuter, 0.35);
+    // Vertical column dividers between the 3 day columns
     for (var col = 1; col < 3; col++) {
-      var vx = gridStartX + col * layout.dayColW;
-      pdf.line(vx, dy, vx, layout.gridBottom, theme.borderHour, 0.26);
+      var vx = x0 + col * layout.dayColW;
+      pdf.line(vx, dy, vx, layout.gridBottom, theme.borderOuter, 0.32);
     }
 
     // Outer frame around Day Headers + Grid

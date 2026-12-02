@@ -162,6 +162,8 @@ assert.equal(oddLayout.slotCount, 51);
 assert.equal(oddLayout.slots[0].label, '07:30');
 assert.equal(oddLayout.slots[50].label, '20:00');
 assert.equal(oddLayout.endLabel, '20:00');
+assert.equal(oddLayout.timeColW, 0);
+assert.ok(Math.abs(oddLayout.dayColW * 3 - oddLayout.contentW) < 0.001);
 assert.ok(oddLayout.rowH > 4.5, `Expected rowH > 4.5 mm, got ${oddLayout.rowH}`);
 assert.equal(oddLayout.marginLeft, 15);
 assert.equal(oddLayout.marginRight, 8);
@@ -176,7 +178,11 @@ const frPages = calendar.buildDocumentPages(fourWeeks.weeks, baseCfg);
 assert.equal(frPages.length, 8);
 const frPdf = pdfEngine.generateAgendaPdf(frPages, baseCfg);
 verifyPdfStructure(frPdf.ascii, 8, 'fronte-retro 4 weeks');
-assert.ok(frPdf.ascii.includes('(20:00) Tj'), 'Missing 20:00 slot in PDF');
+assert.ok(!frPdf.ascii.includes('(ORA) Tj'), 'Separate ORA column header should be removed');
+const matches0800 = frPdf.ascii.match(/\(08:00\) Tj/g) || [];
+const matches2000 = frPdf.ascii.match(/\(20:00\) Tj/g) || [];
+assert.equal(matches0800.length, 24, 'Expected 08:00 in all 3 day columns across 8 pages');
+assert.equal(matches2000.length, 24, 'Expected 20:00 in all 3 day columns across 8 pages');
 
 // Check WinAnsi octal accented Italian weekdays in PDF stream
 for (const expectedWeekday of [
