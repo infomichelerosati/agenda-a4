@@ -1,7 +1,8 @@
 (function (root) {
   'use strict';
 
-  var STORAGE_KEY = 'agenda_a4_prefs_v1';
+  var STORAGE_KEY = 'agenda_a4_prefs_v2';
+  var LEGACY_STORAGE_KEY = 'agenda_a4_prefs_v1';
   var PX_PER_MM = 96 / 25.4;
 
   var app = root.AgendaApp || {};
@@ -10,24 +11,39 @@
   var pdfMod = app.pdfEngine;
   var previewMod = app.preview;
 
-  var state = {
-    preset: 'next-4-weeks',
-    startDate: '',
-    endDate: '',
-    config: {
+  function createDefaultConfig() {
+    return {
+      agendaType: 'settimanale-6',
       duplexMode: 'fronte-retro',
       bindingMargin: 15,
       startMinutes: 450,
       endMinutes: 1200,
       stepMinutes: 15,
+      companyName: '',
+      companySubtitle: '',
       headerTitle: 'Agenda Appuntamenti',
       theme: 'blu',
+      customColors: themesMod.getDefaultCustomColors('blu'),
+      fontFamily: 'sans',
+      dayNameSize: 8.0,
+      dayNumSize: 13,
+      dayNameUppercase: true,
+      timeSize: 'medium',
+      timeBold: true,
+      timePosition: 'inline',
       showHolidays: true,
       showWeekNumber: true,
       alternateHours: true,
       showNotes: false
-    },
-    viewMode: 'spread', // 'spread' | 'single'
+    };
+  }
+
+  var state = {
+    preset: 'next-4-weeks',
+    startDate: '',
+    endDate: '',
+    config: createDefaultConfig(),
+    viewMode: 'spread',
     showBindingGuide: true,
     navIndex: 0,
     zoom: 0.62,
@@ -42,12 +58,18 @@
 
   function loadSavedPrefs() {
     try {
-      var raw = root.localStorage && root.localStorage.getItem(STORAGE_KEY);
+      if (!root.localStorage) return;
+      var raw =
+        root.localStorage.getItem(STORAGE_KEY) ||
+        root.localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) return;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object') return;
 
       var cfg = state.config;
+      if (calendarMod.AGENDA_TYPES[saved.agendaType]) {
+        cfg.agendaType = saved.agendaType;
+      }
       if (saved.duplexMode === 'fronte-retro' || saved.duplexMode === 'libro') {
         cfg.duplexMode = saved.duplexMode;
       }
@@ -67,12 +89,47 @@
       if ([15, 30, 60].indexOf(Number(saved.stepMinutes)) !== -1) {
         cfg.stepMinutes = Number(saved.stepMinutes);
       }
-      if (typeof saved.headerTitle === 'string') {
-        cfg.headerTitle = saved.headerTitle;
-      }
+      if (typeof saved.companyName === 'string') cfg.companyName = saved.companyName;
+      if (typeof saved.companySubtitle === 'string') cfg.companySubtitle = saved.companySubtitle;
+      if (typeof saved.headerTitle === 'string') cfg.headerTitle = saved.headerTitle;
+
       if (themesMod.THEMES[saved.theme]) {
         cfg.theme = saved.theme;
+        cfg.customColors = themesMod.getDefaultCustomColors(saved.theme);
       }
+      if (saved.customColors && typeof saved.customColors === 'object') {
+        var keys = ['primary', 'dayName', 'dayNum', 'times', 'holiday', 'grid'];
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (
+            typeof saved.customColors[k] === 'string' &&
+            /^#[0-9a-fA-F]{6}$/.test(saved.customColors[k])
+          ) {
+            cfg.customColors[k] = saved.customColors[k];
+          }
+        }
+      }
+
+      if (themesMod.FONT_FAMILIES[saved.fontFamily]) {
+        cfg.fontFamily = saved.fontFamily;
+      }
+      if (isFinite(Number(saved.dayNameSize))) {
+        cfg.dayNameSize = Math.max(6.5, Math.min(11.5, Number(saved.dayNameSize)));
+      }
+      if (isFinite(Number(saved.dayNumSize))) {
+        cfg.dayNumSize = Math.max(10, Math.min(18, Number(saved.dayNumSize)));
+      }
+      if (typeof saved.dayNameUppercase === 'boolean') {
+        cfg.dayNameUppercase = saved.dayNameUppercase;
+      }
+      if (themesMod.TIME_SIZE_PRESETS[saved.timeSize]) {
+        cfg.timeSize = saved.timeSize;
+      }
+      if (typeof saved.timeBold === 'boolean') cfg.timeBold = saved.timeBold;
+      if (saved.timePosition === 'inline' || saved.timePosition === 'column') {
+        cfg.timePosition = saved.timePosition;
+      }
+
       if (typeof saved.showHolidays === 'boolean') cfg.showHolidays = saved.showHolidays;
       if (typeof saved.showWeekNumber === 'boolean') cfg.showWeekNumber = saved.showWeekNumber;
       if (typeof saved.alternateHours === 'boolean') cfg.alternateHours = saved.alternateHours;
@@ -84,28 +141,17 @@
         state.showBindingGuide = saved.showBindingGuide;
       }
     } catch (err) {
-      // Ignore storage errors (private mode / restricted file://)
+      // Ignore storage errors
     }
   }
 
   function savePrefs() {
     try {
       if (!root.localStorage) return;
-      var payload = {
-        duplexMode: state.config.duplexMode,
-        bindingMargin: state.config.bindingMargin,
-        startMinutes: state.config.startMinutes,
-        endMinutes: state.config.endMinutes,
-        stepMinutes: state.config.stepMinutes,
-        headerTitle: state.config.headerTitle,
-        theme: state.config.theme,
-        showHolidays: state.config.showHolidays,
-        showWeekNumber: state.config.showWeekNumber,
-        alternateHours: state.config.alternateHours,
-        showNotes: state.config.showNotes,
+      var payload = Object.assign({}, state.config, {
         viewMode: state.viewMode,
         showBindingGuide: state.showBindingGuide
-      };
+      });
       root.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (err) {
       // Ignore storage errors
@@ -113,6 +159,8 @@
   }
 
   function cacheDom() {
+    dom.brandSubtitle = document.getElementById('brand-subtitle');
+    dom.agendaTypeGrid = document.getElementById('agenda-type-grid');
     dom.presetButtons = document.getElementById('preset-buttons');
     dom.btnPresetYearCurr = document.getElementById('btn-preset-year-curr');
     dom.btnPresetYearNext = document.getElementById('btn-preset-year-next');
@@ -120,20 +168,41 @@
     dom.inputEndDate = document.getElementById('input-end-date');
     dom.periodSummary = document.getElementById('period-summary');
 
+    dom.inputCompanyName = document.getElementById('input-company-name');
+    dom.inputCompanySubtitle = document.getElementById('input-company-subtitle');
+    dom.inputTitle = document.getElementById('input-title');
+
     dom.duplexButtons = document.querySelectorAll('.duplex-card');
     dom.selectBinding = document.getElementById('select-binding');
-
     dom.selectStartTime = document.getElementById('select-start-time');
     dom.selectEndTime = document.getElementById('select-end-time');
     dom.selectStep = document.getElementById('select-step');
     dom.slotMetrics = document.getElementById('slot-metrics');
+    dom.timePosGroup = document.getElementById('time-pos-group');
 
-    dom.inputTitle = document.getElementById('input-title');
+    dom.selectFontFamily = document.getElementById('select-font-family');
+    dom.rangeDayNameSize = document.getElementById('range-day-name-size');
+    dom.valDayNameSize = document.getElementById('val-day-name-size');
+    dom.rangeDayNumSize = document.getElementById('range-day-num-size');
+    dom.valDayNumSize = document.getElementById('val-day-num-size');
+    dom.timeSizeGroup = document.getElementById('time-size-group');
+    dom.chkDayUpper = document.getElementById('chk-day-upper');
+    dom.chkTimeBold = document.getElementById('chk-time-bold');
+
     dom.themeSwatches = document.getElementById('theme-swatches');
+    dom.btnResetColors = document.getElementById('btn-reset-colors');
+    dom.colorPrimary = document.getElementById('color-primary');
+    dom.colorDayName = document.getElementById('color-day-name');
+    dom.colorDayNum = document.getElementById('color-day-num');
+    dom.colorTimes = document.getElementById('color-times');
+    dom.colorHoliday = document.getElementById('color-holiday');
+    dom.colorGrid = document.getElementById('color-grid');
+
     dom.chkHolidays = document.getElementById('chk-holidays');
     dom.chkWeekNum = document.getElementById('chk-week-num');
     dom.chkAltHours = document.getElementById('chk-alt-hours');
     dom.chkNotes = document.getElementById('chk-notes');
+    dom.btnResetAll = document.getElementById('btn-reset-all');
 
     dom.btnDownloadPdf = document.getElementById('btn-download-pdf');
     dom.btnPrintDirect = document.getElementById('btn-print-direct');
@@ -186,6 +255,25 @@
   }
 
   function syncControlsFromState() {
+    var cfg = state.config;
+    var typeInfo = calendarMod.getAgendaTypeInfo(cfg.agendaType);
+
+    dom.brandSubtitle.textContent =
+      typeInfo.name +
+      ' · ' +
+      themesMod.formatMinutes(cfg.startMinutes) +
+      '–' +
+      themesMod.formatMinutes(cfg.endMinutes) +
+      ' · ' +
+      (cfg.duplexMode === 'libro' ? 'A Libro' : 'Fronte/Retro');
+
+    var typeBtns = dom.agendaTypeGrid.querySelectorAll('.type-card');
+    for (var a = 0; a < typeBtns.length; a++) {
+      var activeType = typeBtns[a].getAttribute('data-agenda-type') === cfg.agendaType;
+      typeBtns[a].classList.toggle('active', activeType);
+      typeBtns[a].setAttribute('aria-pressed', activeType ? 'true' : 'false');
+    }
+
     dom.inputStartDate.value = state.startDate;
     dom.inputEndDate.value = state.endDate;
 
@@ -197,31 +285,67 @@
       );
     }
 
+    dom.inputCompanyName.value = cfg.companyName;
+    dom.inputCompanySubtitle.value = cfg.companySubtitle;
+    dom.inputTitle.value = cfg.headerTitle;
+
     for (var d = 0; d < dom.duplexButtons.length; d++) {
       var btn = dom.duplexButtons[d];
-      var isActive = btn.getAttribute('data-duplex') === state.config.duplexMode;
+      var isActive = btn.getAttribute('data-duplex') === cfg.duplexMode;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     }
 
-    dom.selectBinding.value = String(state.config.bindingMargin);
-    dom.selectStartTime.value = String(state.config.startMinutes);
-    dom.selectEndTime.value = String(state.config.endMinutes);
-    dom.selectStep.value = String(state.config.stepMinutes);
-    dom.inputTitle.value = state.config.headerTitle;
+    dom.selectBinding.value = String(cfg.bindingMargin);
+    dom.selectStartTime.value = String(cfg.startMinutes);
+    dom.selectEndTime.value = String(cfg.endMinutes);
+    dom.selectStep.value = String(cfg.stepMinutes);
+
+    var posBtns = dom.timePosGroup.querySelectorAll('.seg-btn');
+    for (var p = 0; p < posBtns.length; p++) {
+      posBtns[p].classList.toggle(
+        'active',
+        posBtns[p].getAttribute('data-time-pos') === cfg.timePosition
+      );
+    }
+
+    dom.selectFontFamily.value = cfg.fontFamily;
+    dom.rangeDayNameSize.value = String(cfg.dayNameSize);
+    dom.valDayNameSize.textContent =
+      cfg.dayNameSize.toFixed(1).replace('.', ',') + ' pt';
+    dom.rangeDayNumSize.value = String(cfg.dayNumSize);
+    dom.valDayNumSize.textContent = cfg.dayNumSize + ' pt';
+
+    var sizeBtns = dom.timeSizeGroup.querySelectorAll('.seg-btn');
+    for (var s = 0; s < sizeBtns.length; s++) {
+      sizeBtns[s].classList.toggle(
+        'active',
+        sizeBtns[s].getAttribute('data-time-size') === cfg.timeSize
+      );
+    }
+
+    dom.chkDayUpper.checked = cfg.dayNameUppercase;
+    dom.chkTimeBold.checked = cfg.timeBold;
 
     var themeBtns = dom.themeSwatches.querySelectorAll('.theme-chip');
     for (var t = 0; t < themeBtns.length; t++) {
       themeBtns[t].classList.toggle(
         'active',
-        themeBtns[t].getAttribute('data-theme') === state.config.theme
+        themeBtns[t].getAttribute('data-theme') === cfg.theme
       );
     }
 
-    dom.chkHolidays.checked = state.config.showHolidays;
-    dom.chkWeekNum.checked = state.config.showWeekNumber;
-    dom.chkAltHours.checked = state.config.alternateHours;
-    dom.chkNotes.checked = state.config.showNotes;
+    dom.colorPrimary.value = cfg.customColors.primary;
+    dom.colorDayName.value = cfg.customColors.dayName;
+    dom.colorDayNum.value = cfg.customColors.dayNum;
+    dom.colorTimes.value = cfg.customColors.times;
+    dom.colorHoliday.value = cfg.customColors.holiday;
+    dom.colorGrid.value = cfg.customColors.grid;
+
+    dom.chkHolidays.checked = cfg.showHolidays;
+    dom.chkWeekNum.checked = cfg.showWeekNumber;
+    dom.chkAltHours.checked = cfg.alternateHours;
+    dom.chkNotes.checked = cfg.showNotes;
 
     dom.btnViewSpread.classList.toggle('active', state.viewMode === 'spread');
     dom.btnViewSingle.classList.toggle('active', state.viewMode === 'single');
@@ -232,13 +356,17 @@
       state.showBindingGuide ? 'true' : 'false'
     );
 
-    var theme = themesMod.getTheme(state.config.theme);
-    document.documentElement.style.setProperty('--accent', theme.primary);
-    document.documentElement.style.setProperty('--accent-soft', theme.headerBg);
+    var resolved = themesMod.resolveTheme(cfg);
+    document.documentElement.style.setProperty('--accent', resolved.primary);
+    document.documentElement.style.setProperty('--accent-soft', resolved.headerBg);
   }
 
   function recomputeDocument() {
-    state.aligned = calendarMod.alignPeriodToWeeks(state.startDate, state.endDate);
+    state.aligned = calendarMod.alignPeriodToWeeks(
+      state.startDate,
+      state.endDate,
+      state.config.agendaType
+    );
     state.pages = calendarMod.buildDocumentPages(
       state.aligned.weeks,
       state.config
@@ -302,7 +430,9 @@
     var sheetsCount = Math.ceil(pagesCount / 2);
 
     var warnHtml = aligned.wasCapped
-      ? '<div class="summary-card-warn">Periodo limitato a 104 settimane (2 anni) per garantire prestazioni fluide.</div>'
+      ? '<div class="summary-card-warn">Periodo limitato a ' +
+        aligned.maxWeeks +
+        ' settimane per mantenere istantanea la creazione del PDF.</div>'
       : '';
 
     var extras =
@@ -324,7 +454,7 @@
       '</div>' +
       warnHtml;
 
-    var sampleLayout = themesMod.computeLayout(state.config, 1);
+    var sampleLayout = themesMod.computeLayout(state.config, 1, 3);
     var rowStr = sampleLayout.rowH.toFixed(1).replace('.', ',');
     dom.slotMetrics.textContent =
       sampleLayout.slotCount + ' riquadri · ' + rowStr + ' mm ciascuno';
@@ -347,7 +477,8 @@
     } else {
       for (var p = 0; p < state.pages.length; p++) {
         var pg = state.pages[p];
-        var lbl = 'Pag. ' + pg.pageNumber + ' / ' + pg.totalPages + ' · ' + pg.sideLabel;
+        var lbl =
+          'Pag. ' + pg.pageNumber + ' / ' + pg.totalPages + ' · ' + pg.sideLabel;
         if (pg.week) {
           lbl += ' (Sett. ' + pg.week.isoWeek + ')';
         }
@@ -426,8 +557,11 @@
     dom.btnDownloadPdf.disabled = true;
     try {
       var res = pdfMod.generateAgendaPdf(state.pages, state.config);
+      var slug = state.config.agendaType.replace(/[^a-z0-9-]/gi, '');
       var filename =
         'Agenda_A4_' +
+        slug +
+        '_' +
         state.aligned.alignedStartIso +
         '_' +
         state.aligned.alignedEndIso +
@@ -476,6 +610,17 @@
   }
 
   function bindEvents() {
+    dom.agendaTypeGrid.addEventListener('click', function (e) {
+      var btn = e.target.closest('.type-card');
+      if (!btn) return;
+      var nextType = btn.getAttribute('data-agenda-type');
+      if (nextType && nextType !== state.config.agendaType) {
+        state.config.agendaType = nextType;
+        state.navIndex = 0;
+        refreshAll();
+      }
+    });
+
     dom.presetButtons.addEventListener('click', function (e) {
       var btn = e.target.closest('.preset-btn');
       if (!btn) return;
@@ -501,6 +646,24 @@
 
     dom.inputStartDate.addEventListener('change', onManualDateChange);
     dom.inputEndDate.addEventListener('change', onManualDateChange);
+
+    dom.inputCompanyName.addEventListener('input', function () {
+      state.config.companyName = this.value;
+      renderStage();
+      savePrefs();
+    });
+
+    dom.inputCompanySubtitle.addEventListener('input', function () {
+      state.config.companySubtitle = this.value;
+      renderStage();
+      savePrefs();
+    });
+
+    dom.inputTitle.addEventListener('input', function () {
+      state.config.headerTitle = this.value;
+      renderStage();
+      savePrefs();
+    });
 
     for (var i = 0; i < dom.duplexButtons.length; i++) {
       dom.duplexButtons[i].addEventListener('click', function () {
@@ -541,17 +704,89 @@
       refreshAll();
     });
 
-    dom.inputTitle.addEventListener('input', function () {
-      state.config.headerTitle = this.value;
+    dom.timePosGroup.addEventListener('click', function (e) {
+      var btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      var pos = btn.getAttribute('data-time-pos');
+      if (pos && pos !== state.config.timePosition) {
+        state.config.timePosition = pos;
+        refreshAll();
+      }
+    });
+
+    dom.selectFontFamily.addEventListener('change', function () {
+      state.config.fontFamily = this.value;
+      refreshAll();
+    });
+
+    dom.rangeDayNameSize.addEventListener('input', function () {
+      state.config.dayNameSize = Number(this.value);
+      dom.valDayNameSize.textContent =
+        state.config.dayNameSize.toFixed(1).replace('.', ',') + ' pt';
+      renderSummaryAndMetrics();
       renderStage();
       savePrefs();
+    });
+
+    dom.rangeDayNumSize.addEventListener('input', function () {
+      state.config.dayNumSize = Number(this.value);
+      dom.valDayNumSize.textContent = state.config.dayNumSize + ' pt';
+      renderSummaryAndMetrics();
+      renderStage();
+      savePrefs();
+    });
+
+    dom.timeSizeGroup.addEventListener('click', function (e) {
+      var btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      var sz = btn.getAttribute('data-time-size');
+      if (sz && sz !== state.config.timeSize) {
+        state.config.timeSize = sz;
+        refreshAll();
+      }
+    });
+
+    dom.chkDayUpper.addEventListener('change', function () {
+      state.config.dayNameUppercase = this.checked;
+      refreshAll();
+    });
+
+    dom.chkTimeBold.addEventListener('change', function () {
+      state.config.timeBold = this.checked;
+      refreshAll();
     });
 
     dom.themeSwatches.addEventListener('click', function (e) {
       var btn = e.target.closest('.theme-chip');
       if (!btn) return;
-      state.config.theme = btn.getAttribute('data-theme');
+      var themeId = btn.getAttribute('data-theme');
+      state.config.theme = themeId;
+      state.config.customColors = themesMod.getDefaultCustomColors(themeId);
       refreshAll();
+    });
+
+    function bindColorInput(el, key) {
+      el.addEventListener('input', function () {
+        state.config.customColors[key] = this.value;
+        var resolved = themesMod.resolveTheme(state.config);
+        document.documentElement.style.setProperty('--accent', resolved.primary);
+        document.documentElement.style.setProperty('--accent-soft', resolved.headerBg);
+        renderStage();
+        savePrefs();
+      });
+    }
+
+    bindColorInput(dom.colorPrimary, 'primary');
+    bindColorInput(dom.colorDayName, 'dayName');
+    bindColorInput(dom.colorDayNum, 'dayNum');
+    bindColorInput(dom.colorTimes, 'times');
+    bindColorInput(dom.colorHoliday, 'holiday');
+    bindColorInput(dom.colorGrid, 'grid');
+
+    dom.btnResetColors.addEventListener('click', function () {
+      state.config.customColors = themesMod.getDefaultCustomColors(state.config.theme);
+      refreshAll();
+      showToast('Colori del tema ripristinati');
     });
 
     dom.chkHolidays.addEventListener('change', function () {
@@ -569,6 +804,17 @@
     dom.chkNotes.addEventListener('change', function () {
       state.config.showNotes = this.checked;
       refreshAll();
+    });
+
+    dom.btnResetAll.addEventListener('click', function () {
+      state.config = createDefaultConfig();
+      state.viewMode = 'spread';
+      state.showBindingGuide = true;
+      state.navIndex = 0;
+      initDatesAndYears();
+      state.preset = 'next-4-weeks';
+      refreshAll();
+      showToast('Tutte le impostazioni ripristinate ai valori predefiniti');
     });
 
     dom.btnViewSpread.addEventListener('click', function () {

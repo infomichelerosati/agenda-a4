@@ -53,26 +53,26 @@
     0x00F2: 111, 0x00F3: 111, 0x00F4: 111, 0x00F5: 111, 0x00F6: 111,
     0x00F9: 117, 0x00FA: 117, 0x00FB: 117, 0x00FC: 117,
     0x00C7: 67, 0x00E7: 99, 0x00D1: 78, 0x00F1: 110,
-    0x00B7: 46, // middle dot
+    0x00B7: 46,
     0x00B0: 400,
     0x2018: 39, 0x2019: 39,
     0x201C: 34, 0x201D: 34
   };
 
   var EXTRA_DIRECT_WIDTH = {
-    0x2013: 556, // en-dash
-    0x2014: 1000, // em-dash
-    0x2022: 350, // bullet
-    0x2026: 1000, // ellipsis
-    0x20AC: 556 // euro
+    0x2013: 556,
+    0x2014: 1000,
+    0x2022: 350,
+    0x2026: 1000,
+    0x20AC: 556
   };
 
   var WINANSI_MAP = {
-    0x20AC: 0x80, // €
+    0x20AC: 0x80,
     0x201A: 0x82,
     0x0192: 0x83,
     0x201E: 0x84,
-    0x2026: 0x85, // …
+    0x2026: 0x85,
     0x2020: 0x86,
     0x2021: 0x87,
     0x02C6: 0x88,
@@ -81,13 +81,13 @@
     0x2039: 0x8B,
     0x0152: 0x8C,
     0x017D: 0x8E,
-    0x2018: 0x91, // ‘
-    0x2019: 0x92, // ’
-    0x201C: 0x93, // “
-    0x201D: 0x94, // ”
-    0x2022: 0x95, // •
-    0x2013: 0x96, // –
-    0x2014: 0x97, // —
+    0x2018: 0x91,
+    0x2019: 0x92,
+    0x201C: 0x93,
+    0x201D: 0x94,
+    0x2022: 0x95,
+    0x2013: 0x96,
+    0x2014: 0x97,
     0x02DC: 0x98,
     0x2122: 0x99,
     0x0161: 0x9A,
@@ -103,10 +103,6 @@
     return '\\' + oct;
   }
 
-  /**
-   * Encodes a Unicode JS string into a pure-ASCII PDF literal string under WinAnsiEncoding.
-   * Ensures every output character code <= 127 so string length === exact byte length.
-   */
   function encodePdfText(str) {
     if (!str) return '';
     var text = String(str);
@@ -134,42 +130,46 @@
     return out;
   }
 
-  function getGlyphWidth(code, isBold) {
+  function getGlyphWidth(code, isBold, familyId) {
+    if (familyId === 'mono') {
+      return 600;
+    }
     var table = isBold ? WIDTHS_HELVETICA_BOLD : WIDTHS_HELVETICA;
+    var baseW;
     if (EXTRA_DIRECT_WIDTH[code] !== undefined) {
-      return EXTRA_DIRECT_WIDTH[code];
-    }
-    if (EXTRA_CHAR_BASE[code] !== undefined) {
+      baseW = EXTRA_DIRECT_WIDTH[code];
+    } else if (EXTRA_CHAR_BASE[code] !== undefined) {
       var mapped = EXTRA_CHAR_BASE[code];
-      return mapped > 200 ? mapped : (table[mapped] || 556);
+      baseW = mapped > 200 ? mapped : (table[mapped] || 556);
+    } else if (table[code] !== undefined) {
+      baseW = table[code];
+    } else {
+      baseW = 556;
     }
-    if (table[code] !== undefined) {
-      return table[code];
-    }
-    return 556;
+    return familyId === 'serif' ? baseW * 0.94 : baseW;
   }
 
-  function measureTextMm(text, fontSizePt, fontId) {
+  function measureTextMm(text, fontSizePt, fontId, familyId) {
     if (!text) return 0;
     var isBold = fontId === 'F2';
     var totalUnits = 0;
     for (var i = 0; i < text.length; i++) {
-      totalUnits += getGlyphWidth(text.charCodeAt(i), isBold);
+      totalUnits += getGlyphWidth(text.charCodeAt(i), isBold, familyId || 'sans');
     }
     var ptWidth = (totalUnits / 1000) * fontSizePt;
     return ptWidth / PT_PER_MM;
   }
 
-  function clipTextToWidth(text, maxWidthMm, fontSizePt, fontId) {
+  function clipTextToWidth(text, maxWidthMm, fontSizePt, fontId, familyId) {
     if (!text) return '';
-    if (measureTextMm(text, fontSizePt, fontId) <= maxWidthMm) {
+    if (measureTextMm(text, fontSizePt, fontId, familyId) <= maxWidthMm) {
       return text;
     }
     var ellipsis = '...';
     var trimmed = text;
     while (
       trimmed.length > 0 &&
-      measureTextMm(trimmed + ellipsis, fontSizePt, fontId) > maxWidthMm
+      measureTextMm(trimmed + ellipsis, fontSizePt, fontId, familyId) > maxWidthMm
     ) {
       trimmed = trimmed.slice(0, -1);
     }
@@ -209,9 +209,15 @@
   /**
    * Minimal vector PDF 1.4 builder with top-left millimeter coordinates.
    */
-  function PdfBuilder() {
+  function PdfBuilder(fontFamily) {
     this.pages = [];
     this.current = [];
+    this.fontFamily = fontFamily || {
+      id: 'sans',
+      pdfRegular: 'Helvetica',
+      pdfBold: 'Helvetica-Bold',
+      pdfOblique: 'Helvetica-Oblique'
+    };
   }
 
   PdfBuilder.prototype.beginPage = function () {
@@ -283,18 +289,19 @@
     var size = opts.size || 9;
     var color = opts.color || '#000000';
     var align = opts.align || 'left';
+    var fam = this.fontFamily.id;
     var text = String(str);
 
     if (opts.maxWidth) {
-      text = clipTextToWidth(text, opts.maxWidth, size, font);
+      text = clipTextToWidth(text, opts.maxWidth, size, font, fam);
     }
     if (!text) return;
 
     var drawX = xMm;
     if (align === 'center') {
-      drawX = xMm - measureTextMm(text, size, font) / 2;
+      drawX = xMm - measureTextMm(text, size, font, fam) / 2;
     } else if (align === 'right') {
-      drawX = xMm - measureTextMm(text, size, font);
+      drawX = xMm - measureTextMm(text, size, font, fam);
     }
 
     var rgb = hexToRgbParts(color);
@@ -307,14 +314,6 @@
   PdfBuilder.prototype.buildAsciiString = function () {
     var totalPages = this.pages.length;
     var objects = [];
-    // Objects:
-    // 1: Catalog
-    // 2: Pages
-    // 3: Helvetica (F1)
-    // 4: Helvetica-Bold (F2)
-    // 5: Helvetica-Oblique (F3)
-    // For each page i: Content = 6 + i*2, Page = 7 + i*2
-
     var pageIds = [];
     for (var i = 0; i < totalPages; i++) {
       pageIds.push((7 + i * 2) + ' 0 R');
@@ -322,9 +321,9 @@
 
     objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
     objects[2] = '<< /Type /Pages /Kids [ ' + pageIds.join(' ') + ' ] /Count ' + totalPages + ' >>';
-    objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
-    objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-    objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>';
+    objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /' + this.fontFamily.pdfRegular + ' /Encoding /WinAnsiEncoding >>';
+    objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /' + this.fontFamily.pdfBold + ' /Encoding /WinAnsiEncoding >>';
+    objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /' + this.fontFamily.pdfOblique + ' /Encoding /WinAnsiEncoding >>';
 
     for (var p = 0; p < totalPages; p++) {
       var stream = this.pages[p];
@@ -376,17 +375,16 @@
     return new Blob([bytes], { type: 'application/pdf' });
   };
 
-  /**
-   * Computes baseline Y (mm from top) to vertically center text at centerYmm.
-   */
   function centeredBaseline(centerYmm, fontSizePt) {
     return centerYmm + fontSizePt * 0.1266;
   }
 
-  function renderFooter(pdf, page, layout, theme) {
+  function renderFooter(pdf, page, config, layout, theme) {
     var baseline = layout.footerY + 2.8;
     var pageText = 'Pag. ' + page.pageNumber + ' / ' + page.totalPages;
-    var infoText = page.sideLabel + (page.periodLabel ? '  ·  ' + page.periodLabel : '');
+    var sub = config.companySubtitle && config.companySubtitle.trim();
+    var suffix = sub ? sub : page.periodLabel;
+    var infoText = page.sideLabel + (suffix ? '  ·  ' + suffix : '');
 
     if (layout.isEven) {
       pdf.text(pageText, layout.contentX, baseline, {
@@ -419,9 +417,24 @@
     }
   }
 
+  function getPageColumns(page) {
+    if (page.columns && page.columns.length > 0) {
+      return page.columns;
+    }
+    var fallback = [];
+    var days = page.days || [];
+    for (var i = 0; i < days.length; i++) {
+      fallback.push({ kind: 'day', day: days[i] });
+    }
+    return fallback;
+  }
+
   function renderWeekHalfPage(pdf, page, config, theme, layout) {
     var x0 = layout.contentX;
     var w = layout.contentW;
+    var columns = getPageColumns(page);
+    var colCount = columns.length;
+    var fam = layout.fontFamily.id;
 
     // 1. Top Header Bar
     pdf.rectFill(x0, layout.headerY, w, layout.headerH, theme.headerBg);
@@ -439,33 +452,37 @@
     var pillX = x0 + w - pillW - 2.0;
     var pillY = layout.headerY + (layout.headerH - pillH) / 2;
 
-    var monthMaxW = w * 0.54;
+    var monthMaxW = w * 0.48;
     pdf.text(
       page.headerMonthLabel,
       x0 + 2.5,
-      centeredBaseline(layout.headerY + layout.headerH / 2, 12.2),
+      centeredBaseline(layout.headerY + layout.headerH / 2, 12.0),
       {
         font: 'F2',
-        size: 12.2,
+        size: 12.0,
         color: theme.primary,
         align: 'left',
         maxWidth: monthMaxW
       }
     );
 
-    if (config.headerTitle && config.headerTitle.trim()) {
+    var companyName = config.companyName && config.companyName.trim();
+    var headerTitle = config.headerTitle && config.headerTitle.trim();
+    var rightHeaderLabel = companyName || headerTitle;
+
+    if (rightHeaderLabel) {
       var titleRight = config.showWeekNumber ? pillX - 3.0 : x0 + w - 2.5;
-      var monthW = measureTextMm(page.headerMonthLabel, 12.2, 'F2');
-      var availTitleW = Math.max(10, titleRight - (x0 + 2.5 + Math.min(monthW, monthMaxW) + 4));
+      var monthW = measureTextMm(page.headerMonthLabel, 12.0, 'F2', fam);
+      var availTitleW = Math.max(12, titleRight - (x0 + 2.5 + Math.min(monthW, monthMaxW) + 4));
       if (availTitleW > 14) {
         pdf.text(
-          config.headerTitle.trim(),
+          rightHeaderLabel,
           titleRight,
-          centeredBaseline(layout.headerY + layout.headerH / 2, 8.2),
+          centeredBaseline(layout.headerY + layout.headerH / 2, companyName ? 9.4 : 8.2),
           {
-            font: 'F1',
-            size: 8.2,
-            color: theme.mutedText,
+            font: companyName ? 'F2' : 'F1',
+            size: companyName ? 9.4 : 8.2,
+            color: companyName ? theme.primary : theme.mutedText,
             align: 'right',
             maxWidth: availTitleW
           }
@@ -488,64 +505,110 @@
       );
     }
 
-    // 2. Day Headers (3 Days)
+    // 2. Column Headers (optional ORA column + dynamic Day / Notes columns)
     var dy = layout.dayHeaderY;
     var dh = layout.dayHeaderH;
+    var colsStartX = x0 + layout.timeColW;
 
-    for (var c = 0; c < page.days.length; c++) {
-      var day = page.days[c];
-      var colX = x0 + c * layout.dayColW;
-      var isHoliday = Boolean(config.showHolidays && day.holiday);
+    if (layout.timePosition === 'column') {
+      pdf.rectFill(x0, dy, layout.timeColW, dh, theme.primary);
+      pdf.text('ORA', x0 + layout.timeColW / 2, centeredBaseline(dy + dh / 2, 7.5), {
+        font: 'F2',
+        size: 7.5,
+        color: theme.primaryText,
+        align: 'center'
+      });
+    }
+
+    var dayNameBaseline = dy + 1.6 + layout.dayNameSize * 0.3528 * 0.85;
+    var dayNumBaseline = dy + dh - 1.7;
+
+    for (var c = 0; c < colCount; c++) {
+      var col = columns[c];
+      var colX = colsStartX + c * layout.dayColW;
+
+      if (col.kind === 'notes-col') {
+        pdf.rectFill(colX, dy, layout.dayColW, dh, theme.headerBg);
+        pdf.text(
+          col.title || 'NOTE SETTIMANA',
+          colX + 2.5,
+          dayNameBaseline,
+          {
+            font: 'F2',
+            size: Math.min(layout.dayNameSize, 9.5),
+            color: theme.accentText,
+            align: 'left',
+            maxWidth: layout.dayColW - 5
+          }
+        );
+        pdf.text(
+          col.subtitle || 'Promemoria',
+          colX + 2.5,
+          dayNumBaseline - 0.5,
+          {
+            font: 'F1',
+            size: 7.5,
+            color: theme.mutedText,
+            align: 'left',
+            maxWidth: layout.dayColW - 5
+          }
+        );
+        continue;
+      }
+
+      var day = col.day;
+      var isFestive = Boolean(config.showHolidays && (day.holiday || day.isSunday));
 
       pdf.rectFill(
         colX,
         dy,
         layout.dayColW,
         dh,
-        isHoliday ? theme.holidayBg : theme.headerBg
+        isFestive ? theme.holidayBg : theme.headerBg
       );
 
-      if (isHoliday) {
+      if (isFestive) {
         pdf.rectFill(colX, dy, layout.dayColW, 1.0, theme.holidayText);
       }
 
-      // Weekday name uppercase
-      pdf.text(
-        day.weekdayName.toUpperCase(),
-        colX + 2.5,
-        dy + 4.3,
-        {
-          font: 'F2',
-          size: 7.5,
-          color: isHoliday ? theme.holidayText : theme.accentText,
-          align: 'left'
-        }
-      );
+      var weekdayLabel = layout.dayNameUppercase
+        ? day.weekdayName.toUpperCase()
+        : day.weekdayName;
 
-      // Day number + short month
-      var dayNumStr = String(day.dayNum);
-      pdf.text(dayNumStr, colX + 2.5, dy + 9.8, {
+      pdf.text(weekdayLabel, colX + 2.4, dayNameBaseline, {
         font: 'F2',
-        size: 13.0,
-        color: isHoliday ? theme.holidayText : theme.timeHourText,
+        size: layout.dayNameSize,
+        color: isFestive ? theme.holidayText : theme.accentText,
+        align: 'left',
+        maxWidth: layout.dayColW - 4.8
+      });
+
+      var dayNumStr = String(day.dayNum);
+      pdf.text(dayNumStr, colX + 2.4, dayNumBaseline, {
+        font: 'F2',
+        size: layout.dayNumSize,
+        color: isFestive ? theme.holidayText : theme.dayNumText,
         align: 'left'
       });
 
-      var numW = measureTextMm(dayNumStr, 13.0, 'F2');
-      pdf.text(day.monthShort, colX + 2.5 + numW + 1.4, dy + 9.6, {
+      var numW = measureTextMm(dayNumStr, layout.dayNumSize, 'F2', fam);
+      var monthText = colCount === 1 ? day.monthName + ' ' + day.year : day.monthShort;
+      var monthFontSize = colCount === 1 ? 9.0 : 8.0;
+
+      pdf.text(monthText, colX + 2.4 + numW + 1.5, dayNumBaseline - 0.2, {
         font: 'F1',
-        size: 8.0,
+        size: monthFontSize,
         color: theme.mutedText,
         align: 'left'
       });
 
-      if (isHoliday) {
-        var monthShortW = measureTextMm(day.monthShort, 8.0, 'F1');
-        var usedLeft = 2.5 + numW + 1.4 + monthShortW + 2.0;
-        var maxHolidayW = Math.max(12, layout.dayColW - usedLeft - 2.0);
-        pdf.text(day.holiday, colX + layout.dayColW - 2.2, dy + 9.6, {
+      if (config.showHolidays && day.holiday) {
+        var monthW2 = measureTextMm(monthText, monthFontSize, 'F1', fam);
+        var usedLeft = 2.4 + numW + 1.5 + monthW2 + 2.0;
+        var maxHolidayW = Math.max(10, layout.dayColW - usedLeft - 2.2);
+        pdf.text(day.holiday, colX + layout.dayColW - 2.2, dayNumBaseline - 0.2, {
           font: 'F3',
-          size: 6.5,
+          size: colCount >= 4 ? 6.0 : 6.6,
           color: theme.holidayText,
           align: 'right',
           maxWidth: maxHolidayW
@@ -558,11 +621,24 @@
     var slots = layout.slots;
     var rowH = layout.rowH;
 
-    // Alternating hour backgrounds
+    // Alternating hour backgrounds (only over day columns and optional time column)
     if (config.alternateHours) {
       for (var r = 0; r < slots.length; r++) {
         if (slots[r].hourBlockAlt) {
-          pdf.rectFill(x0, gy + r * rowH, w, rowH, theme.altRowBg);
+          if (layout.timePosition === 'column') {
+            pdf.rectFill(x0, gy + r * rowH, layout.timeColW, rowH, theme.altRowBg);
+          }
+          for (var ac = 0; ac < colCount; ac++) {
+            if (columns[ac].kind === 'day') {
+              pdf.rectFill(
+                colsStartX + ac * layout.dayColW,
+                gy + r * rowH,
+                layout.dayColW,
+                rowH,
+                theme.altRowBg
+              );
+            }
+          }
         }
       }
     }
@@ -570,7 +646,7 @@
     // Header / grid separator line
     pdf.line(x0, gy, x0 + w, gy, theme.borderOuter, 0.35);
 
-    // Horizontal slot dividers
+    // Horizontal slot dividers across day columns (and optional ORA column)
     for (var s = 1; s < slots.length; s++) {
       var lineY = gy + s * rowH;
       var slotInfo = slots[s];
@@ -586,34 +662,75 @@
         strokeColor = theme.borderQuarter;
         strokeW = 0.12;
       }
-      pdf.line(x0, lineY, x0 + w, lineY, strokeColor, strokeW);
-    }
 
-    // Time labels integrated inside every day column (bold and clearly marked)
-    for (var t = 0; t < slots.length; t++) {
-      var sl = slots[t];
-      var centerY = gy + t * rowH + rowH / 2;
-      var fSize = sl.isHour ? 7.6 : (sl.isHalf ? 6.6 : 6.0);
-      var fColor = sl.isHour ? theme.timeHourText : theme.timeSubText;
+      if (layout.timePosition === 'column') {
+        pdf.line(x0, lineY, colsStartX, lineY, strokeColor, strokeW);
+      }
 
-      // Guard font size on very compact custom ranges
-      if (rowH < 4.2 && fSize > 6.5) fSize = 6.5;
-
-      var baselineY = centeredBaseline(centerY, fSize);
-      for (var dc = 0; dc < page.days.length; dc++) {
-        var labelX = x0 + dc * layout.dayColW + 1.8;
-        pdf.text(sl.label, labelX, baselineY, {
-          font: 'F2',
-          size: fSize,
-          color: fColor,
-          align: 'left'
-        });
+      for (var lc = 0; lc < colCount; lc++) {
+        if (columns[lc].kind === 'day') {
+          var lx1 = colsStartX + lc * layout.dayColW;
+          pdf.line(lx1, lineY, lx1 + layout.dayColW, lineY, strokeColor, strokeW);
+        }
       }
     }
 
-    // Vertical column dividers between the 3 day columns
-    for (var col = 1; col < 3; col++) {
-      var vx = x0 + col * layout.dayColW;
+    // Dedicated ruled writing lines for any notes-col column
+    for (var nc = 0; nc < colCount; nc++) {
+      if (columns[nc].kind === 'notes-col') {
+        var nx1 = colsStartX + nc * layout.dayColW + 2.5;
+        var nx2 = colsStartX + (nc + 1) * layout.dayColW - 2.5;
+        for (var nly = gy + 7.5; nly < layout.gridBottom - 2; nly += 7.0) {
+          pdf.line(nx1, nly, nx2, nly, theme.borderHalf, 0.18);
+        }
+      }
+    }
+
+    // Time labels (either integrated inside every day column or in dedicated ORA column)
+    for (var t = 0; t < slots.length; t++) {
+      var sl = slots[t];
+      var centerY = gy + t * rowH + rowH / 2;
+      var fSize = sl.isHour
+        ? layout.timeSizes.hour
+        : sl.isHalf
+        ? layout.timeSizes.half
+        : layout.timeSizes.quarter;
+
+      // Guard font size on very compact rows
+      var maxFitPt = Math.max(5.5, (rowH - 0.9) * PT_PER_MM * 0.72);
+      if (fSize > maxFitPt) fSize = maxFitPt;
+
+      var fId = sl.isHour || layout.timeBold ? 'F2' : 'F1';
+      var fColor = sl.isHour ? theme.timeHourText : theme.timeSubText;
+      var baselineY = centeredBaseline(centerY, fSize);
+
+      if (layout.timePosition === 'column') {
+        pdf.text(sl.label, x0 + layout.timeColW / 2, baselineY, {
+          font: fId,
+          size: fSize,
+          color: fColor,
+          align: 'center'
+        });
+      } else {
+        for (var dc = 0; dc < colCount; dc++) {
+          if (columns[dc].kind !== 'day') continue;
+          var labelX = colsStartX + dc * layout.dayColW + 1.8;
+          pdf.text(sl.label, labelX, baselineY, {
+            font: fId,
+            size: fSize,
+            color: fColor,
+            align: 'left'
+          });
+        }
+      }
+    }
+
+    // Vertical column dividers
+    if (layout.timePosition === 'column') {
+      pdf.line(colsStartX, dy, colsStartX, layout.gridBottom, theme.borderOuter, 0.35);
+    }
+    for (var colIdx = 1; colIdx < colCount; colIdx++) {
+      var vx = colsStartX + colIdx * layout.dayColW;
       pdf.line(vx, dy, vx, layout.gridBottom, theme.borderOuter, 0.32);
     }
 
@@ -637,7 +754,7 @@
     }
 
     // 5. Footer
-    renderFooter(pdf, page, layout, theme);
+    renderFooter(pdf, page, config, layout, theme);
   }
 
   function renderCoverPage(pdf, page, config, theme, layout) {
@@ -647,23 +764,35 @@
     var h = layout.pageH - layout.marginTop - layout.marginBottom - layout.footerH - 4;
     var cx = x0 + w / 2;
 
-    // Editorial double frame
     pdf.rectStroke(x0, y0, w, h, theme.primary, 0.65);
     pdf.rectStroke(x0 + 3, y0 + 3, w - 6, h - 6, theme.borderHalf, 0.22);
 
-    // Top accent band
     pdf.rectFill(x0 + 3, y0 + 3, w - 6, 32, theme.headerBg);
     pdf.line(x0 + 3, y0 + 35, x0 + w - 3, y0 + 35, theme.primary, 0.6);
 
-    pdf.text('AGENDA SETTIMANALE  ·  LUNEDÌ – SABATO', cx, y0 + 21, {
+    var bannerText = 'AGENDA  ·  ' + (page.daysLabel || 'LUNEDÌ – SABATO');
+    pdf.text(bannerText, cx, y0 + 21, {
       font: 'F2',
       size: 9.5,
       color: theme.accentText,
       align: 'center'
     });
 
+    var companyName = config.companyName && config.companyName.trim();
+    var companySub = config.companySubtitle && config.companySubtitle.trim();
     var title = (config.headerTitle && config.headerTitle.trim()) || 'Agenda Appuntamenti';
-    pdf.text(title, cx, y0 + 82, {
+
+    if (companyName) {
+      pdf.text(companyName.toUpperCase(), cx, y0 + 68, {
+        font: 'F2',
+        size: 13.5,
+        color: theme.accentText,
+        align: 'center',
+        maxWidth: w - 24
+      });
+    }
+
+    pdf.text(title, cx, y0 + (companyName ? 84 : 82), {
       font: 'F2',
       size: 24.0,
       color: theme.primary,
@@ -671,12 +800,12 @@
       maxWidth: w - 24
     });
 
-    pdf.line(cx - 28, y0 + 91, cx + 28, y0 + 91, theme.primary, 0.65);
+    pdf.line(cx - 28, y0 + 93, cx + 28, y0 + 93, theme.primary, 0.65);
 
-    pdf.text(page.periodLabel, cx, y0 + 106, {
+    pdf.text(page.periodLabel, cx, y0 + 108, {
       font: 'F1',
       size: 13.5,
-      color: theme.timeHourText,
+      color: theme.dayNumText,
       align: 'center'
     });
 
@@ -693,30 +822,61 @@
       layout.stepMinutes +
       ' min';
 
-    pdf.text(summaryLine, cx, y0 + 118, {
+    pdf.text(summaryLine, cx, y0 + 120, {
       font: 'F1',
       size: 9.5,
       color: theme.mutedText,
       align: 'center'
     });
 
-    // Subtle owner / studio fill-in block at lower section
-    var boxW = Math.min(122, w - 28);
+    if (companySub) {
+      pdf.text(companySub, cx, y0 + 132, {
+        font: 'F1',
+        size: 9.0,
+        color: theme.mutedText,
+        align: 'center',
+        maxWidth: w - 28
+      });
+    }
+
+    var boxW = Math.min(126, w - 28);
     var boxX = cx - boxW / 2;
     var boxY = y0 + 195;
     pdf.rectFill(boxX, boxY, boxW, 38, theme.headerBg);
     pdf.rectStroke(boxX, boxY, boxW, 38, theme.borderHalf, 0.25);
 
-    pdf.text('STUDIO / TITOLARE', boxX + 5, boxY + 8, {
+    pdf.text('AZIENDA / STUDIO', boxX + 5, boxY + 8, {
       font: 'F2',
       size: 7.5,
       color: theme.accentText,
       align: 'left'
     });
-    pdf.line(boxX + 5, boxY + 18, boxX + boxW - 5, boxY + 18, theme.borderHour, 0.2);
-    pdf.line(boxX + 5, boxY + 29, boxX + boxW - 5, boxY + 29, theme.borderHour, 0.2);
 
-    renderFooter(pdf, page, layout, theme);
+    if (companyName) {
+      pdf.text(companyName, boxX + 5, boxY + 17, {
+        font: 'F2',
+        size: 10.5,
+        color: theme.primary,
+        align: 'left',
+        maxWidth: boxW - 10
+      });
+    } else {
+      pdf.line(boxX + 5, boxY + 18, boxX + boxW - 5, boxY + 18, theme.borderHour, 0.2);
+    }
+
+    if (companySub) {
+      pdf.text(companySub, boxX + 5, boxY + 28, {
+        font: 'F1',
+        size: 8.5,
+        color: theme.mutedText,
+        align: 'left',
+        maxWidth: boxW - 10
+      });
+    } else {
+      pdf.line(boxX + 5, boxY + 29, boxX + boxW - 5, boxY + 29, theme.borderHour, 0.2);
+    }
+
+    renderFooter(pdf, page, config, layout, theme);
   }
 
   function renderNotesPage(pdf, page, config, theme, layout) {
@@ -736,24 +896,28 @@
     pdf.text(
       'Note e Appunti',
       x0 + 2.5,
-      centeredBaseline(layout.headerY + layout.headerH / 2, 12.2),
+      centeredBaseline(layout.headerY + layout.headerH / 2, 12.0),
       {
         font: 'F2',
-        size: 12.2,
+        size: 12.0,
         color: theme.primary,
         align: 'left'
       }
     );
 
-    if (config.headerTitle && config.headerTitle.trim()) {
+    var rightLabel =
+      (config.companyName && config.companyName.trim()) ||
+      (config.headerTitle && config.headerTitle.trim()) ||
+      '';
+    if (rightLabel) {
       pdf.text(
-        config.headerTitle.trim(),
+        rightLabel,
         x0 + w - 2.5,
-        centeredBaseline(layout.headerY + layout.headerH / 2, 8.2),
+        centeredBaseline(layout.headerY + layout.headerH / 2, 8.6),
         {
-          font: 'F1',
-          size: 8.2,
-          color: theme.mutedText,
+          font: config.companyName && config.companyName.trim() ? 'F2' : 'F1',
+          size: 8.6,
+          color: config.companyName && config.companyName.trim() ? theme.primary : theme.mutedText,
           align: 'right',
           maxWidth: w * 0.45
         }
@@ -767,7 +931,7 @@
       pdf.line(x0, ly, x0 + w, ly, theme.borderHalf, 0.2);
     }
 
-    renderFooter(pdf, page, layout, theme);
+    renderFooter(pdf, page, config, layout, theme);
   }
 
   /**
@@ -776,12 +940,14 @@
    */
   function generateAgendaPdf(pages, config) {
     var cfg = config || {};
-    var theme = themesMod.getTheme(cfg.theme);
-    var pdf = new PdfBuilder();
+    var theme = themesMod.resolveTheme(cfg);
+    var fontFamily = themesMod.getFontFamily(cfg.fontFamily);
+    var pdf = new PdfBuilder(fontFamily);
 
     for (var i = 0; i < pages.length; i++) {
       var page = pages[i];
-      var layout = themesMod.computeLayout(cfg, page.pageNumber);
+      var colCount = page.columns ? page.columns.length : (page.days ? page.days.length : 3);
+      var layout = themesMod.computeLayout(cfg, page.pageNumber, colCount);
       pdf.beginPage();
 
       if (page.type === 'cover') {

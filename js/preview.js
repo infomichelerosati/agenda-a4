@@ -13,6 +13,18 @@
       .replace(/'/g, '&#39;');
   }
 
+  function getPageColumns(page) {
+    if (page.columns && page.columns.length > 0) {
+      return page.columns;
+    }
+    var fallback = [];
+    var days = page.days || [];
+    for (var i = 0; i < days.length; i++) {
+      fallback.push({ kind: 'day', day: days[i] });
+    }
+    return fallback;
+  }
+
   function buildBindingGuideHtml(layout) {
     var isLeft = layout.bindingSide === 'left';
     var gutterW = layout.bindingMargin;
@@ -39,10 +51,11 @@
     );
   }
 
-  function renderFooterHtml(page, layout, theme) {
+  function renderFooterHtml(page, config, layout, theme) {
     var pageText = 'Pag. ' + page.pageNumber + ' / ' + page.totalPages;
-    var infoText =
-      page.sideLabel + (page.periodLabel ? '  ·  ' + page.periodLabel : '');
+    var sub = config.companySubtitle && config.companySubtitle.trim();
+    var suffix = sub ? sub : page.periodLabel;
+    var infoText = page.sideLabel + (suffix ? '  ·  ' + suffix : '');
 
     var leftHtml = layout.isEven
       ? '<span class="sheet-footer-page">' + escapeHtml(pageText) + '</span>'
@@ -71,10 +84,11 @@
   }
 
   function renderWeekHalfHtml(page, config, theme, layout) {
-    var titleText =
-      config.headerTitle && config.headerTitle.trim()
-        ? config.headerTitle.trim()
-        : '';
+    var columns = getPageColumns(page);
+    var colCount = columns.length;
+    var companyName = config.companyName && config.companyName.trim();
+    var headerTitle = config.headerTitle && config.headerTitle.trim();
+    var rightHeaderLabel = companyName || headerTitle || '';
 
     var weekPillHtml =
       config.showWeekNumber && page.week
@@ -86,6 +100,10 @@
           page.week.isoWeek +
           '</span>'
         : '';
+
+    var rightTitleStyle = companyName
+      ? 'color:' + theme.primary + ';font-size:9.4pt;font-weight:700;'
+      : 'color:' + theme.mutedText + ';font-size:8.2pt;font-weight:400;';
 
     var headerHtml =
       '<div class="sheet-header" style="top:' +
@@ -107,32 +125,84 @@
       escapeHtml(page.headerMonthLabel) +
       '</span>' +
       '<div class="sheet-header-right">' +
-      (titleText
-        ? '<span class="sheet-custom-title" style="color:' +
-          theme.mutedText +
-          ';">' +
-          escapeHtml(titleText) +
+      (rightHeaderLabel
+        ? '<span class="sheet-custom-title" style="' +
+          rightTitleStyle +
+          '">' +
+          escapeHtml(rightHeaderLabel) +
           '</span>'
         : '') +
       weekPillHtml +
       '</div>' +
       '</div>';
 
-    // Day headers + grid unified table box
+    var gridColsCss =
+      (layout.timePosition === 'column' ? layout.timeColW + 'mm ' : '') +
+      'repeat(' +
+      colCount +
+      ', 1fr)';
+
     var tableH = layout.dayHeaderH + layout.gridH;
     var dayHeadersHtml = '';
 
-    for (var d = 0; d < page.days.length; d++) {
-      var day = page.days[d];
-      var isHoliday = Boolean(config.showHolidays && day.holiday);
-      var bg = isHoliday ? theme.holidayBg : theme.headerBg;
-      var dayColor = isHoliday ? theme.holidayText : theme.accentText;
-      var numColor = isHoliday ? theme.holidayText : theme.timeHourText;
+    if (layout.timePosition === 'column') {
+      dayHeadersHtml +=
+        '<div class="sheet-ora-head" style="background:' +
+        theme.primary +
+        ';color:' +
+        theme.primaryText +
+        ';border-right:0.35mm solid ' +
+        theme.borderOuter +
+        ';">ORA</div>';
+    }
+
+    for (var d = 0; d < colCount; d++) {
+      var col = columns[d];
       var borderRight =
-        d < 2 ? 'border-right:0.32mm solid ' + theme.borderOuter + ';' : '';
-      var topBar = isHoliday
+        d < colCount - 1
+          ? 'border-right:0.32mm solid ' + theme.borderOuter + ';'
+          : '';
+
+      if (col.kind === 'notes-col') {
+        dayHeadersHtml +=
+          '<div class="sheet-day-head" style="background:' +
+          theme.headerBg +
+          ';' +
+          borderRight +
+          '">' +
+          '<div class="sheet-day-weekday" style="color:' +
+          theme.accentText +
+          ';font-size:' +
+          Math.min(layout.dayNameSize, 9.5) +
+          'pt;">' +
+          escapeHtml(col.title || 'NOTE SETTIMANA') +
+          '</div>' +
+          '<div class="sheet-day-bottom">' +
+          '<span class="sheet-day-month" style="margin-left:0;color:' +
+          theme.mutedText +
+          ';font-size:7.5pt;">' +
+          escapeHtml(col.subtitle || 'Promemoria') +
+          '</span>' +
+          '</div>' +
+          '</div>';
+        continue;
+      }
+
+      var day = col.day;
+      var isFestive = Boolean(config.showHolidays && (day.holiday || day.isSunday));
+      var bg = isFestive ? theme.holidayBg : theme.headerBg;
+      var dayColor = isFestive ? theme.holidayText : theme.accentText;
+      var numColor = isFestive ? theme.holidayText : theme.dayNumText;
+      var topBar = isFestive
         ? 'box-shadow:inset 0 1mm 0 0 ' + theme.holidayText + ';'
         : '';
+
+      var weekdayLabel = layout.dayNameUppercase
+        ? day.weekdayName.toUpperCase()
+        : day.weekdayName;
+      var monthText =
+        colCount === 1 ? day.monthName + ' ' + day.year : day.monthShort;
+      var monthFontSize = colCount === 1 ? '9pt' : '8pt';
 
       dayHeadersHtml +=
         '<div class="sheet-day-head" style="background:' +
@@ -143,25 +213,33 @@
         '">' +
         '<div class="sheet-day-weekday" style="color:' +
         dayColor +
-        ';">' +
-        escapeHtml(day.weekdayName.toUpperCase()) +
+        ';font-size:' +
+        layout.dayNameSize +
+        'pt;">' +
+        escapeHtml(weekdayLabel) +
         '</div>' +
         '<div class="sheet-day-bottom">' +
         '<span class="sheet-day-num-wrap">' +
         '<strong class="sheet-day-num" style="color:' +
         numColor +
-        ';">' +
+        ';font-size:' +
+        layout.dayNumSize +
+        'pt;">' +
         day.dayNum +
         '</strong>' +
         '<span class="sheet-day-month" style="color:' +
         theme.mutedText +
+        ';font-size:' +
+        monthFontSize +
         ';">' +
-        escapeHtml(day.monthShort) +
+        escapeHtml(monthText) +
         '</span>' +
         '</span>' +
-        (isHoliday
+        (config.showHolidays && day.holiday
           ? '<span class="sheet-holiday-tag" style="color:' +
             theme.holidayText +
+            ';font-size:' +
+            (colCount >= 4 ? '6pt' : '6.6pt') +
             ';">' +
             escapeHtml(day.holiday) +
             '</span>'
@@ -170,12 +248,20 @@
         '</div>';
     }
 
-    // Time slots grid
-    var rowsHtml = '';
+    // Build grid body columns or rows
+    var hasNotesCol = false;
+    for (var ck = 0; ck < colCount; ck++) {
+      if (columns[ck].kind === 'notes-col') hasNotesCol = true;
+    }
+
     var slots = layout.slots;
+    var rowsHtml = '';
+    var colBorder = 'border-right:0.32mm solid ' + theme.borderOuter + ';';
+    var maxFitPt = Math.max(5.5, (layout.rowH - 0.9) * (72 / 25.4) * 0.72);
+
     for (var s = 0; s < slots.length; s++) {
       var slot = slots[s];
-      var rowBg =
+      var cellBg =
         config.alternateHours && slot.hourBlockAlt ? theme.altRowBg : '#ffffff';
 
       var topBorderStyle = '';
@@ -189,49 +275,95 @@
         }
       }
 
-      var timeClass = slot.isHour
-        ? 'slot-time-hour'
+      var rawPt = slot.isHour
+        ? layout.timeSizes.hour
         : slot.isHalf
-        ? 'slot-time-half'
-        : 'slot-time-quarter';
+        ? layout.timeSizes.half
+        : layout.timeSizes.quarter;
+      var fontPt = Math.min(rawPt, maxFitPt).toFixed(2);
+      var fontWeight = slot.isHour || layout.timeBold ? '700' : '400';
       var timeColor = slot.isHour ? theme.timeHourText : theme.timeSubText;
 
-      var fontSizeOverride =
-        layout.rowH < 4.2 && slot.isHour ? 'font-size:6.5pt;' : '';
+      var rowCells = '';
+      if (layout.timePosition === 'column') {
+        rowCells +=
+          '<div class="sheet-time-cell" style="background:' +
+          cellBg +
+          ';' +
+          topBorderStyle +
+          'color:' +
+          timeColor +
+          ';font-size:' +
+          fontPt +
+          'pt;font-weight:' +
+          fontWeight +
+          ';border-right:0.35mm solid ' +
+          theme.borderOuter +
+          ';">' +
+          slot.label +
+          '</div>';
+      }
 
       var inlineTimeHtml =
-        '<span class="slot-inline-time ' +
-        timeClass +
-        '" style="color:' +
-        timeColor +
-        ';' +
-        fontSizeOverride +
-        '">' +
-        slot.label +
-        '</span>';
+        layout.timePosition === 'inline'
+          ? '<span class="slot-inline-time" style="color:' +
+            timeColor +
+            ';font-size:' +
+            fontPt +
+            'pt;font-weight:' +
+            fontWeight +
+            ';">' +
+            slot.label +
+            '</span>'
+          : '';
 
-      var colBorder = 'border-right:0.32mm solid ' + theme.borderOuter + ';';
+      for (var cIdx = 0; cIdx < colCount; cIdx++) {
+        var cBorder = cIdx < colCount - 1 ? colBorder : '';
+        if (columns[cIdx].kind === 'notes-col') {
+          rowCells +=
+            '<div class="sheet-slot-cell sheet-notes-col-cell" style="background:#ffffff;' +
+            cBorder +
+            '"></div>';
+        } else {
+          rowCells +=
+            '<div class="sheet-slot-cell" style="background:' +
+            cellBg +
+            ';' +
+            topBorderStyle +
+            cBorder +
+            '">' +
+            inlineTimeHtml +
+            '</div>';
+        }
+      }
 
       rowsHtml +=
-        '<div class="sheet-grid-row" style="background:' +
-        rowBg +
-        ';' +
-        topBorderStyle +
-        '">' +
-        '<div class="sheet-slot-cell" style="' +
-        colBorder +
-        '">' +
-        inlineTimeHtml +
-        '</div>' +
-        '<div class="sheet-slot-cell" style="' +
-        colBorder +
-        '">' +
-        inlineTimeHtml +
-        '</div>' +
-        '<div class="sheet-slot-cell">' +
-        inlineTimeHtml +
-        '</div>' +
+        '<div class="sheet-grid-row" style="grid-template-columns:' +
+        gridColsCss +
+        ';">' +
+        rowCells +
         '</div>';
+    }
+
+    // Overlay crisp 7mm writing lines onto any notes-col column
+    var notesColOverlayHtml = '';
+    if (hasNotesCol) {
+      for (var nIdx = 0; nIdx < colCount; nIdx++) {
+        if (columns[nIdx].kind !== 'notes-col') continue;
+        var colLeft = layout.contentX + layout.timeColW + nIdx * layout.dayColW;
+        for (var nly = layout.gridY + 7.5; nly < layout.gridBottom - 2; nly += 7.0) {
+          notesColOverlayHtml +=
+            '<div class="sheet-lined-row" style="top:' +
+            nly +
+            'mm;left:' +
+            (colLeft + 2.5) +
+            'mm;width:' +
+            (layout.dayColW - 5) +
+            'mm;border-bottom:0.18mm solid ' +
+            theme.borderHalf +
+            ';"></div>';
+        }
+      }
     }
 
     var tableHtml =
@@ -248,7 +380,9 @@
       ';">' +
       '<div class="sheet-day-row" style="height:' +
       layout.dayHeaderH +
-      'mm;border-bottom:0.35mm solid ' +
+      'mm;grid-template-columns:' +
+      gridColsCss +
+      ';border-bottom:0.35mm solid ' +
       theme.borderOuter +
       ';">' +
       dayHeadersHtml +
@@ -293,8 +427,9 @@
     return (
       headerHtml +
       tableHtml +
+      notesColOverlayHtml +
       notesHtml +
-      renderFooterHtml(page, layout, theme)
+      renderFooterHtml(page, config, layout, theme)
     );
   }
 
@@ -303,6 +438,8 @@
     var w = layout.contentW;
     var y0 = layout.marginTop;
     var h = layout.pageH - layout.marginTop - layout.marginBottom - layout.footerH - 4;
+    var companyName = config.companyName && config.companyName.trim();
+    var companySub = config.companySubtitle && config.companySubtitle.trim();
     var title =
       (config.headerTitle && config.headerTitle.trim()) ||
       'Agenda Appuntamenti';
@@ -340,8 +477,17 @@
       theme.primary +
       ';color:' +
       theme.accentText +
-      ';">AGENDA SETTIMANALE  ·  LUNEDÌ – SABATO</div>' +
+      ';">AGENDA  ·  ' +
+      escapeHtml(page.daysLabel || 'LUNEDÌ – SABATO') +
+      '</div>' +
       '<div class="sheet-cover-center">' +
+      (companyName
+        ? '<div class="sheet-cover-company" style="color:' +
+          theme.accentText +
+          ';">' +
+          escapeHtml(companyName.toUpperCase()) +
+          '</div>'
+        : '') +
       '<h1 class="sheet-cover-title" style="color:' +
       theme.primary +
       ';">' +
@@ -351,7 +497,7 @@
       theme.primary +
       ';"></div>' +
       '<div class="sheet-cover-period" style="color:' +
-      theme.timeHourText +
+      theme.dayNumText +
       ';">' +
       escapeHtml(page.periodLabel) +
       '</div>' +
@@ -360,6 +506,13 @@
       ';">' +
       escapeHtml(summaryLine) +
       '</div>' +
+      (companySub
+        ? '<div class="sheet-cover-sub" style="color:' +
+          theme.mutedText +
+          ';">' +
+          escapeHtml(companySub) +
+          '</div>'
+        : '') +
       '</div>' +
       '<div class="sheet-cover-owner" style="background:' +
       theme.headerBg +
@@ -368,25 +521,38 @@
       ';">' +
       '<div class="sheet-cover-owner-label" style="color:' +
       theme.accentText +
-      ';">STUDIO / TITOLARE</div>' +
-      '<div class="sheet-cover-owner-line" style="border-bottom:0.2mm solid ' +
-      theme.borderHour +
-      ';"></div>' +
-      '<div class="sheet-cover-owner-line" style="border-bottom:0.2mm solid ' +
-      theme.borderHour +
-      ';"></div>' +
+      ';">AZIENDA / STUDIO</div>' +
+      (companyName
+        ? '<div class="sheet-cover-owner-val" style="color:' +
+          theme.primary +
+          ';">' +
+          escapeHtml(companyName) +
+          '</div>'
+        : '<div class="sheet-cover-owner-line" style="border-bottom:0.2mm solid ' +
+          theme.borderHour +
+          ';"></div>') +
+      (companySub
+        ? '<div class="sheet-cover-owner-sub" style="color:' +
+          theme.mutedText +
+          ';">' +
+          escapeHtml(companySub) +
+          '</div>'
+        : '<div class="sheet-cover-owner-line" style="border-bottom:0.2mm solid ' +
+          theme.borderHour +
+          ';"></div>') +
       '</div>' +
       '</div>' +
       '</div>' +
-      renderFooterHtml(page, layout, theme)
+      renderFooterHtml(page, config, layout, theme)
     );
   }
 
   function renderNotesPageHtml(page, config, theme, layout) {
-    var titleText =
-      config.headerTitle && config.headerTitle.trim()
-        ? config.headerTitle.trim()
-        : '';
+    var rightLabel =
+      (config.companyName && config.companyName.trim()) ||
+      (config.headerTitle && config.headerTitle.trim()) ||
+      '';
+    var isCompany = Boolean(config.companyName && config.companyName.trim());
 
     var linesHtml = '';
     var startY = layout.dayHeaderY + 3;
@@ -421,23 +587,26 @@
       '<span class="sheet-month-title" style="color:' +
       theme.primary +
       ';">Note e Appunti</span>' +
-      (titleText
+      (rightLabel
         ? '<span class="sheet-custom-title" style="color:' +
-          theme.mutedText +
+          (isCompany ? theme.primary : theme.mutedText) +
+          ';font-weight:' +
+          (isCompany ? '700' : '400') +
           ';">' +
-          escapeHtml(titleText) +
+          escapeHtml(rightLabel) +
           '</span>'
         : '') +
       '</div>' +
       linesHtml +
-      renderFooterHtml(page, layout, theme)
+      renderFooterHtml(page, config, layout, theme)
     );
   }
 
   function renderSheetInnerHtml(page, config, options) {
     var opts = options || {};
-    var theme = themesMod.getTheme(config.theme);
-    var layout = themesMod.computeLayout(config, page.pageNumber);
+    var theme = themesMod.resolveTheme(config);
+    var colCount = page.columns ? page.columns.length : (page.days ? page.days.length : 3);
+    var layout = themesMod.computeLayout(config, page.pageNumber, colCount);
     var bodyHtml;
 
     if (page.type === 'cover') {
@@ -457,6 +626,7 @@
    */
   function renderPreviewPageCard(page, config, options) {
     var inner = renderSheetInnerHtml(page, config, options);
+    var fontCss = themesMod.getFontFamily(config.fontFamily).css;
     var badgeLabel =
       'PAG. ' + page.pageNumber + ' · ' + page.sideLabel.toUpperCase();
 
@@ -471,7 +641,9 @@
       '</span>' +
       '</div>' +
       '<div class="sheet-frame">' +
-      '<div class="a4-sheet">' +
+      '<div class="a4-sheet" style="font-family:' +
+      fontCss +
+      ';">' +
       inner +
       '</div>' +
       '</div>' +
@@ -483,13 +655,16 @@
    * Renders raw unscaled .a4-sheet elements for @media print.
    */
   function renderPrintPagesHtml(pages, config) {
+    var fontCss = themesMod.getFontFamily(config.fontFamily).css;
     var html = [];
     for (var i = 0; i < pages.length; i++) {
       var isLast = i === pages.length - 1;
       html.push(
         '<div class="a4-sheet print-sheet' +
           (isLast ? ' print-sheet-last' : '') +
-          '">' +
+          '" style="font-family:' +
+          fontCss +
+          ';">' +
           renderSheetInnerHtml(pages[i], config, { showBindingGuide: false }) +
           '</div>'
       );

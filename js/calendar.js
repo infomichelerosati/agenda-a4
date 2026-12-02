@@ -35,20 +35,56 @@
     'Dic'
   ];
 
-  // Monday = 0 .. Saturday = 5
+  // Monday = 0 .. Sunday = 6
   var WEEKDAYS_IT = [
     'Lunedì',
     'Martedì',
     'Mercoledì',
     'Giovedì',
     'Venerdì',
-    'Sabato'
+    'Sabato',
+    'Domenica'
   ];
+
+  var AGENDA_TYPES = {
+    'settimanale-6': {
+      id: 'settimanale-6',
+      name: 'Settimanale 6g',
+      shortDesc: 'Lun–Sab (3+3)',
+      daysLabel: 'LUNEDÌ – SABATO',
+      maxWeeks: 104
+    },
+    'settimanale-7': {
+      id: 'settimanale-7',
+      name: 'Settimanale 7g',
+      shortDesc: 'Lun–Dom (3+4)',
+      daysLabel: 'LUNEDÌ – DOMENICA',
+      maxWeeks: 104
+    },
+    'settimanale-5': {
+      id: 'settimanale-5',
+      name: 'Ufficio 5g + Note',
+      shortDesc: 'Lun–Ven + Note',
+      daysLabel: 'LUNEDÌ – VENERDÌ',
+      maxWeeks: 104
+    },
+    giornaliera: {
+      id: 'giornaliera',
+      name: 'Giornaliera',
+      shortDesc: '1 giorno / pagina',
+      daysLabel: 'GIORNALIERA LUN – SAB',
+      maxWeeks: 26
+    }
+  };
 
   var MAX_WEEKS = 104;
 
   function pad2(n) {
     return n < 10 ? '0' + n : String(n);
+  }
+
+  function getAgendaTypeInfo(typeId) {
+    return AGENDA_TYPES[typeId] || AGENDA_TYPES['settimanale-6'];
   }
 
   /**
@@ -138,6 +174,7 @@
       year: date.getFullYear(),
       weekdayIndex: weekdayIndex,
       weekdayName: WEEKDAYS_IT[weekdayIndex],
+      isSunday: weekdayIndex === 6,
       holiday: holiday
     };
   }
@@ -164,9 +201,19 @@
   }
 
   /**
-   * Aligns an arbitrary date range to full Monday-Saturday working weeks.
+   * Aligns an arbitrary date range to full weeks according to agendaType.
    */
-  function alignPeriodToWeeks(startDateStr, endDateStr) {
+  function alignPeriodToWeeks(startDateStr, endDateStr, agendaType) {
+    var typeInfo = getAgendaTypeInfo(agendaType);
+    var includeSunday = typeInfo.id === 'settimanale-7';
+    var endOffsetFromMonday =
+      typeInfo.id === 'settimanale-7'
+        ? 6
+        : typeInfo.id === 'settimanale-5'
+        ? 4
+        : 5;
+    var maxW = typeInfo.maxWeeks || MAX_WEEKS;
+
     var start = parseLocalDate(startDateStr);
     var end = parseLocalDate(endDateStr);
     if (!start || !end) {
@@ -190,26 +237,33 @@
       end = tmp;
     }
 
-    // Align start to Monday: Sunday advances +1 day to Monday, Mon-Sat rewinds to Monday.
     var startDow = start.getDay(); // 0=Sun, 1=Mon..6=Sat
-    var alignedStart =
-      startDow === 0 ? addDays(start, 1) : addDays(start, -(startDow - 1));
+    var alignedStart;
+    if (startDow === 0) {
+      alignedStart = includeSunday ? addDays(start, -6) : addDays(start, 1);
+    } else {
+      alignedStart = addDays(start, -(startDow - 1));
+    }
 
-    // Align end to Saturday: Sunday steps back -1 to Saturday unless before alignedStart.
     var endDow = end.getDay();
     var alignedEnd;
     if (endDow === 0) {
-      var prevSat = addDays(end, -1);
-      alignedEnd =
-        prevSat.getTime() >= alignedStart.getTime()
-          ? prevSat
-          : addDays(alignedStart, 5);
+      if (includeSunday) {
+        alignedEnd = end;
+      } else {
+        var prevEnd = addDays(end, -(7 - endOffsetFromMonday));
+        alignedEnd =
+          prevEnd.getTime() >= alignedStart.getTime()
+            ? prevEnd
+            : addDays(alignedStart, endOffsetFromMonday);
+      }
     } else {
-      alignedEnd = addDays(end, 6 - endDow);
+      var mondayOfEnd = addDays(end, -(endDow - 1));
+      alignedEnd = addDays(mondayOfEnd, endOffsetFromMonday);
     }
 
     if (alignedEnd.getTime() < alignedStart.getTime()) {
-      alignedEnd = addDays(alignedStart, 5);
+      alignedEnd = addDays(alignedStart, endOffsetFromMonday);
     }
 
     var weeks = [];
@@ -217,48 +271,64 @@
     var wasCapped = false;
 
     while (cursor.getTime() <= alignedEnd.getTime()) {
-      if (weeks.length >= MAX_WEEKS) {
+      if (weeks.length >= maxW) {
         wasCapped = true;
         break;
       }
 
-      var days = [];
-      for (var d = 0; d < 6; d++) {
-        days.push(buildDayObject(addDays(cursor, d), d));
+      var days7 = [];
+      for (var d = 0; d < 7; d++) {
+        days7.push(buildDayObject(addDays(cursor, d), d));
       }
 
       var isoInfo = getISOWeek(cursor);
-      var monday = days[0];
-      var saturday = days[5];
+      var monday = days7[0];
+      var friday = days7[4];
+      var saturday = days7[5];
+      var sunday = days7[6];
+      var lastDayObj =
+        typeInfo.id === 'settimanale-7'
+          ? sunday
+          : typeInfo.id === 'settimanale-5'
+          ? friday
+          : saturday;
 
       weeks.push({
         weekIndex: weeks.length,
         isoWeek: isoInfo.week,
         isoYear: isoInfo.year,
         monday: monday,
+        friday: friday,
         saturday: saturday,
-        frontDays: days.slice(0, 3),
-        backDays: days.slice(3, 6),
-        monthLabel: formatHeaderMonthLabel(days),
+        sunday: sunday,
+        lastDay: lastDayObj,
+        frontDays: days7.slice(0, 3),
+        backDays: days7.slice(3, 6),
+        backDays7: days7.slice(3, 7),
+        backDays5: days7.slice(3, 5),
+        allWorkDays: days7.slice(0, 6),
+        monthLabel: formatHeaderMonthLabel(days7.slice(0, endOffsetFromMonday + 1)),
         rangeLabel:
           monday.dayNum +
           ' ' +
           monday.monthShort +
           ' – ' +
-          saturday.dayNum +
+          lastDayObj.dayNum +
           ' ' +
-          saturday.monthShort +
+          lastDayObj.monthShort +
           ' ' +
-          saturday.year
+          lastDayObj.year
       });
 
       cursor = addDays(cursor, 7);
     }
 
     var actualEndDate =
-      weeks.length > 0 ? weeks[weeks.length - 1].saturday.date : alignedEnd;
+      weeks.length > 0 ? weeks[weeks.length - 1].lastDay.date : alignedEnd;
 
     return {
+      agendaType: typeInfo.id,
+      maxWeeks: maxW,
       alignedStart: alignedStart,
       alignedEnd: actualEndDate,
       alignedStartIso: formatIsoDate(alignedStart),
@@ -272,12 +342,21 @@
     };
   }
 
+  function daysToColumns(days) {
+    var cols = [];
+    for (var i = 0; i < days.length; i++) {
+      cols.push({ kind: 'day', day: days[i] });
+    }
+    return cols;
+  }
+
   /**
-   * Converts aligned weeks into ordered printable A4 pages according to duplexMode.
+   * Converts aligned weeks into ordered printable A4 pages according to agendaType & duplexMode.
    */
   function buildDocumentPages(weeks, config) {
     var cfg = config || {};
     var duplexMode = cfg.duplexMode === 'libro' ? 'libro' : 'fronte-retro';
+    var typeInfo = getAgendaTypeInfo(cfg.agendaType);
     var pages = [];
 
     if (!weeks || weeks.length === 0) {
@@ -285,15 +364,91 @@
     }
 
     var firstDay = weeks[0].monday.date;
-    var lastDay = weeks[weeks.length - 1].saturday.date;
+    var lastDay = weeks[weeks.length - 1].lastDay.date;
     var periodLabel =
       formatItalianDateShort(firstDay) + ' – ' + formatItalianDateShort(lastDay);
 
+    // Build inner schedule pages first, then assign pageNumbers & wrap with cover/notes if 'libro'
+    var innerPages = [];
+
+    if (typeInfo.id === 'giornaliera') {
+      for (var wIdx = 0; wIdx < weeks.length; wIdx++) {
+        var wk = weeks[wIdx];
+        for (var dIdx = 0; dIdx < wk.allWorkDays.length; dIdx++) {
+          var dayObj = wk.allWorkDays[dIdx];
+          innerPages.push({
+            type: 'week-half',
+            agendaType: typeInfo.id,
+            half: dIdx % 2 === 0 ? 'front' : 'back',
+            week: wk,
+            days: [dayObj],
+            columns: [{ kind: 'day', day: dayObj }],
+            headerMonthLabel: dayObj.monthName + ' ' + dayObj.year,
+            shortLabel: dayObj.weekdayName + ' ' + dayObj.dayNum + ' ' + dayObj.monthShort,
+            periodLabel: periodLabel
+          });
+        }
+      }
+    } else {
+      for (var i = 0; i < weeks.length; i++) {
+        var week = weeks[i];
+        var frontDays = week.frontDays;
+        var backDays;
+        var backCols;
+        var backRangeText;
+
+        if (typeInfo.id === 'settimanale-7') {
+          backDays = week.backDays7;
+          backCols = daysToColumns(backDays);
+          backRangeText = 'Gio–Dom';
+        } else if (typeInfo.id === 'settimanale-5') {
+          backDays = week.backDays5;
+          backCols = daysToColumns(backDays);
+          backCols.push({
+            kind: 'notes-col',
+            title: 'NOTE SETTIMANA',
+            subtitle: 'Promemoria · Priorità'
+          });
+          backRangeText = 'Gio–Ven + Note';
+        } else {
+          backDays = week.backDays;
+          backCols = daysToColumns(backDays);
+          backRangeText = 'Gio–Sab';
+        }
+
+        innerPages.push({
+          type: 'week-half',
+          agendaType: typeInfo.id,
+          half: 'front',
+          week: week,
+          days: frontDays,
+          columns: daysToColumns(frontDays),
+          headerMonthLabel: formatHeaderMonthLabel(frontDays),
+          shortLabel: 'Lun–Mer',
+          periodLabel: periodLabel
+        });
+
+        innerPages.push({
+          type: 'week-half',
+          agendaType: typeInfo.id,
+          half: 'back',
+          week: week,
+          days: backDays,
+          columns: backCols,
+          headerMonthLabel: formatHeaderMonthLabel(backDays),
+          shortLabel: backRangeText,
+          periodLabel: periodLabel
+        });
+      }
+    }
+
     if (duplexMode === 'libro') {
-      var totalLibroPages = 1 + weeks.length * 2 + 1;
+      var totalLibroPages = 1 + innerPages.length + 1;
 
       pages.push({
         type: 'cover',
+        agendaType: typeInfo.id,
+        daysLabel: typeInfo.daysLabel,
         pageNumber: 1,
         totalPages: totalLibroPages,
         side: 'fronte',
@@ -304,40 +459,21 @@
         lastDate: lastDay
       });
 
-      for (var i = 0; i < weeks.length; i++) {
-        var week = weeks[i];
-        var frontPageNum = 2 + i * 2;
-        var backPageNum = frontPageNum + 1;
-
-        pages.push({
-          type: 'week-half',
-          half: 'front',
-          pageNumber: frontPageNum,
-          totalPages: totalLibroPages,
-          side: 'retro',
-          sideLabel: 'Pag. Sinistra · Lun–Mer',
-          week: week,
-          days: week.frontDays,
-          headerMonthLabel: formatHeaderMonthLabel(week.frontDays),
-          periodLabel: periodLabel
-        });
-
-        pages.push({
-          type: 'week-half',
-          half: 'back',
-          pageNumber: backPageNum,
-          totalPages: totalLibroPages,
-          side: 'fronte',
-          sideLabel: 'Pag. Destra · Gio–Sab',
-          week: week,
-          days: week.backDays,
-          headerMonthLabel: formatHeaderMonthLabel(week.backDays),
-          periodLabel: periodLabel
-        });
+      for (var k = 0; k < innerPages.length; k++) {
+        var pageNum = k + 2;
+        var isEven = pageNum % 2 === 0;
+        var item = innerPages[k];
+        item.pageNumber = pageNum;
+        item.totalPages = totalLibroPages;
+        item.side = isEven ? 'retro' : 'fronte';
+        item.sideLabel =
+          (isEven ? 'Pag. Sinistra' : 'Pag. Destra') + ' · ' + item.shortLabel;
+        pages.push(item);
       }
 
       pages.push({
         type: 'notes',
+        agendaType: typeInfo.id,
         pageNumber: totalLibroPages,
         totalPages: totalLibroPages,
         side: 'retro',
@@ -346,38 +482,16 @@
         weeksCount: weeks.length
       });
     } else {
-      var totalFrPages = weeks.length * 2;
-
-      for (var j = 0; j < weeks.length; j++) {
-        var w = weeks[j];
-        var pFront = 1 + j * 2;
-        var pBack = pFront + 1;
-
-        pages.push({
-          type: 'week-half',
-          half: 'front',
-          pageNumber: pFront,
-          totalPages: totalFrPages,
-          side: 'fronte',
-          sideLabel: 'Fronte · Lun–Mer',
-          week: w,
-          days: w.frontDays,
-          headerMonthLabel: formatHeaderMonthLabel(w.frontDays),
-          periodLabel: periodLabel
-        });
-
-        pages.push({
-          type: 'week-half',
-          half: 'back',
-          pageNumber: pBack,
-          totalPages: totalFrPages,
-          side: 'retro',
-          sideLabel: 'Retro · Gio–Sab',
-          week: w,
-          days: w.backDays,
-          headerMonthLabel: formatHeaderMonthLabel(w.backDays),
-          periodLabel: periodLabel
-        });
+      var totalFrPages = innerPages.length;
+      for (var p = 0; p < innerPages.length; p++) {
+        var pn = p + 1;
+        var isOdd = pn % 2 === 1;
+        var entry = innerPages[p];
+        entry.pageNumber = pn;
+        entry.totalPages = totalFrPages;
+        entry.side = isOdd ? 'fronte' : 'retro';
+        entry.sideLabel = (isOdd ? 'Fronte' : 'Retro') + ' · ' + entry.shortLabel;
+        pages.push(entry);
       }
     }
 
@@ -392,28 +506,47 @@
     var spreads = [];
 
     if (duplexMode === 'libro') {
-      // Page 0: Cover alone
       spreads.push({
         spreadIndex: 0,
         label: 'Copertina (Pag. 1)',
         pages: [pages[0]]
       });
 
-      // Middle paired spreads: Left (Lun-Mer) | Right (Gio-Sab)
       for (var i = 1; i < pages.length - 1; i += 2) {
         var left = pages[i];
         var right = pages[i + 1];
         var list = right ? [left, right] : [left];
-        var wNum = left.week ? left.week.isoWeek : '';
-        var rLabel = left.week ? left.week.rangeLabel : '';
+        var label;
+        if (left.agendaType === 'giornaliera') {
+          label =
+            left.shortLabel +
+            (right ? ' | ' + right.shortLabel : '') +
+            ' (Pagg. ' +
+            left.pageNumber +
+            '–' +
+            (right ? right.pageNumber : left.pageNumber) +
+            ')';
+        } else {
+          var wNum = left.week ? left.week.isoWeek : '';
+          var rLabel = left.week ? left.week.rangeLabel : '';
+          label =
+            'Sett. ' +
+            wNum +
+            ' · ' +
+            rLabel +
+            ' (Pagg. ' +
+            left.pageNumber +
+            '–' +
+            (right ? right.pageNumber : left.pageNumber) +
+            ')';
+        }
         spreads.push({
           spreadIndex: spreads.length,
-          label: 'Sett. ' + wNum + ' · ' + rLabel + ' (Pagg. ' + left.pageNumber + '–' + (right ? right.pageNumber : left.pageNumber) + ')',
+          label: label,
           pages: list
         });
       }
 
-      // Final page: Notes alone
       if (pages.length > 1) {
         var last = pages[pages.length - 1];
         spreads.push({
@@ -427,10 +560,23 @@
         var front = pages[k];
         var back = pages[k + 1];
         var sheetNum = Math.floor(k / 2) + 1;
-        var wLabel = front.week ? 'Sett. ' + front.week.isoWeek + ' · ' + front.week.rangeLabel : '';
+        var spLabel;
+        if (front.agendaType === 'giornaliera') {
+          spLabel =
+            'Foglio ' +
+            sheetNum +
+            ' · ' +
+            front.shortLabel +
+            (back ? ' / ' + back.shortLabel : '');
+        } else {
+          var wLabel = front.week
+            ? 'Sett. ' + front.week.isoWeek + ' · ' + front.week.rangeLabel
+            : '';
+          spLabel = 'Foglio ' + sheetNum + ' · ' + wLabel;
+        }
         spreads.push({
           spreadIndex: spreads.length,
-          label: 'Foglio ' + sheetNum + ' · ' + wLabel,
+          label: spLabel,
           pages: back ? [front, back] : [front]
         });
       }
@@ -443,16 +589,33 @@
    * Computes start/end ISO date strings for UI quick-select presets.
    */
   function computePresetRange(presetId, referenceDate) {
-    var ref = referenceDate instanceof Date
-      ? new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate(), 12, 0, 0, 0)
-      : (function () {
-          var now = new Date();
-          return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
-        })();
+    var ref =
+      referenceDate instanceof Date
+        ? new Date(
+            referenceDate.getFullYear(),
+            referenceDate.getMonth(),
+            referenceDate.getDate(),
+            12,
+            0,
+            0,
+            0
+          )
+        : (function () {
+            var now = new Date();
+            return new Date(
+              now.getFullYear(),
+              now.getMonth(),
+              now.getDate(),
+              12,
+              0,
+              0,
+              0
+            );
+          })();
 
     var year = ref.getFullYear();
     var month = ref.getMonth();
-    var dow = ref.getDay(); // 0=Sun..6=Sat
+    var dow = ref.getDay();
     var currentMonday = dow === 0 ? addDays(ref, 1) : addDays(ref, -(dow - 1));
 
     var start;
@@ -466,7 +629,7 @@
 
       case 'next-4-weeks':
         start = currentMonday;
-        end = addDays(currentMonday, 26); // 4 weeks Mon..Sat
+        end = addDays(currentMonday, 26);
         break;
 
       case 'this-month':
@@ -515,7 +678,9 @@
     MONTHS_IT: MONTHS_IT,
     MONTHS_SHORT_IT: MONTHS_SHORT_IT,
     WEEKDAYS_IT: WEEKDAYS_IT,
+    AGENDA_TYPES: AGENDA_TYPES,
     MAX_WEEKS: MAX_WEEKS,
+    getAgendaTypeInfo: getAgendaTypeInfo,
     parseLocalDate: parseLocalDate,
     formatIsoDate: formatIsoDate,
     formatItalianDateShort: formatItalianDateShort,
