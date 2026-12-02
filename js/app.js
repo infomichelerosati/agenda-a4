@@ -28,6 +28,8 @@
       dayNameSize: 8.0,
       dayNumSize: 13,
       dayNameUppercase: true,
+      dayHeaderLayout: 'stacked',
+      dayHeaderAlign: 'left',
       timeSize: 'medium',
       timeBold: true,
       timePosition: 'inline',
@@ -122,6 +124,20 @@
       if (typeof saved.dayNameUppercase === 'boolean') {
         cfg.dayNameUppercase = saved.dayNameUppercase;
       }
+      if (
+        saved.dayHeaderLayout === 'stacked' ||
+        saved.dayHeaderLayout === 'inline-day-first' ||
+        saved.dayHeaderLayout === 'inline-num-first'
+      ) {
+        cfg.dayHeaderLayout = saved.dayHeaderLayout;
+      }
+      if (
+        saved.dayHeaderAlign === 'left' ||
+        saved.dayHeaderAlign === 'center' ||
+        saved.dayHeaderAlign === 'right'
+      ) {
+        cfg.dayHeaderAlign = saved.dayHeaderAlign;
+      }
       if (themesMod.TIME_SIZE_PRESETS[saved.timeSize]) {
         cfg.timeSize = saved.timeSize;
       }
@@ -181,6 +197,8 @@
     dom.timePosGroup = document.getElementById('time-pos-group');
 
     dom.selectFontFamily = document.getElementById('select-font-family');
+    dom.dayHeaderLayoutGroup = document.getElementById('day-header-layout-group');
+    dom.dayHeaderAlignGroup = document.getElementById('day-header-align-group');
     dom.rangeDayNameSize = document.getElementById('range-day-name-size');
     dom.valDayNameSize = document.getElementById('val-day-name-size');
     dom.rangeDayNumSize = document.getElementById('range-day-num-size');
@@ -310,6 +328,23 @@
     }
 
     dom.selectFontFamily.value = cfg.fontFamily;
+
+    var layBtns = dom.dayHeaderLayoutGroup.querySelectorAll('.seg-btn');
+    for (var l = 0; l < layBtns.length; l++) {
+      layBtns[l].classList.toggle(
+        'active',
+        layBtns[l].getAttribute('data-day-layout') === cfg.dayHeaderLayout
+      );
+    }
+
+    var alBtns = dom.dayHeaderAlignGroup.querySelectorAll('.seg-btn');
+    for (var al = 0; al < alBtns.length; al++) {
+      alBtns[al].classList.toggle(
+        'active',
+        alBtns[al].getAttribute('data-day-align') === cfg.dayHeaderAlign
+      );
+    }
+
     dom.rangeDayNameSize.value = String(cfg.dayNameSize);
     dom.valDayNameSize.textContent =
       cfg.dayNameSize.toFixed(1).replace('.', ',') + ' pt';
@@ -717,6 +752,26 @@
     dom.selectFontFamily.addEventListener('change', function () {
       state.config.fontFamily = this.value;
       refreshAll();
+    });
+
+    dom.dayHeaderLayoutGroup.addEventListener('click', function (e) {
+      var btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      var val = btn.getAttribute('data-day-layout');
+      if (val && val !== state.config.dayHeaderLayout) {
+        state.config.dayHeaderLayout = val;
+        refreshAll();
+      }
+    });
+
+    dom.dayHeaderAlignGroup.addEventListener('click', function (e) {
+      var btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      var val = btn.getAttribute('data-day-align');
+      if (val && val !== state.config.dayHeaderAlign) {
+        state.config.dayHeaderAlign = val;
+        refreshAll();
+      }
     });
 
     dom.rangeDayNameSize.addEventListener('input', function () {

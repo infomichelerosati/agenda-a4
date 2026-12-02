@@ -1011,6 +1011,30 @@ body {
   min-width: 0;
 }
 
+.sheet-day-head-inline {
+  justify-content: center;
+  gap: 0.6mm;
+  padding: 1.0mm 2.2mm;
+}
+
+.sheet-day-inline-row {
+  display: flex;
+  align-items: baseline;
+  gap: 2.0mm;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sheet-holiday-sub {
+  font-size: 6pt;
+  font-style: italic;
+  line-height: 1.05;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sheet-day-weekday {
   font-weight: 700;
   line-height: 1.05;

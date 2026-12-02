@@ -335,16 +335,31 @@
     var timeBold = cfg.timeBold !== undefined ? Boolean(cfg.timeBold) : true;
     var timePosition = cfg.timePosition === 'column' ? 'column' : 'inline';
     var dayNameUppercase = cfg.dayNameUppercase !== undefined ? Boolean(cfg.dayNameUppercase) : true;
+    var dayHeaderLayout =
+      cfg.dayHeaderLayout === 'inline-day-first' || cfg.dayHeaderLayout === 'inline-num-first'
+        ? cfg.dayHeaderLayout
+        : 'stacked';
+    var dayHeaderAlign =
+      cfg.dayHeaderAlign === 'center' || cfg.dayHeaderAlign === 'right'
+        ? cfg.dayHeaderAlign
+        : 'left';
 
     var headerY = marginTop;
     var headerH = 10.0;
     var dayHeaderY = headerY + headerH + 1.5;
 
-    // Auto-scale day header height to prevent clipping when large day name/number sizes are chosen
+    // Auto-scale day header height to prevent clipping in both 2-line and 1-line modes
     var dayNameMm = dayNameSize * 0.3528;
     var dayNumMm = dayNumSize * 0.3528;
-    var neededHeaderH = dayNameMm + dayNumMm + 4.3;
-    var dayHeaderH = Math.max(11.5, Math.ceil(neededHeaderH * 2) / 2);
+    var dayHeaderH;
+    if (dayHeaderLayout === 'stacked') {
+      var neededStackedH = dayNameMm + dayNumMm + 4.3;
+      dayHeaderH = Math.max(11.5, Math.ceil(neededStackedH * 2) / 2);
+    } else {
+      var maxLineMm = Math.max(dayNameMm, dayNumMm);
+      var extraHolidayMm = cfg.showHolidays !== false ? 5.2 : 4.0;
+      dayHeaderH = Math.max(9.5, Math.ceil((maxLineMm + extraHolidayMm) * 2) / 2);
+    }
 
     var gridY = dayHeaderY + dayHeaderH;
 
@@ -397,6 +412,8 @@
       dayNameSize: dayNameSize,
       dayNumSize: dayNumSize,
       dayNameUppercase: dayNameUppercase,
+      dayHeaderLayout: dayHeaderLayout,
+      dayHeaderAlign: dayHeaderAlign,
       timeSizeKey: timeSizeKey,
       timeSizes: timeSizes,
       timeBold: timeBold,

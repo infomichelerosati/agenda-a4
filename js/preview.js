@@ -203,22 +203,25 @@
       var monthText =
         colCount === 1 ? day.monthName + ' ' + day.year : day.monthShort;
       var monthFontSize = colCount === 1 ? '9pt' : '8pt';
+      var hLayout = layout.dayHeaderLayout || 'stacked';
+      var align = layout.dayHeaderAlign || 'left';
+      var justifyCss =
+        align === 'center'
+          ? 'center'
+          : align === 'right'
+          ? 'flex-end'
+          : 'flex-start';
 
-      dayHeadersHtml +=
-        '<div class="sheet-day-head" style="background:' +
-        bg +
-        ';' +
-        borderRight +
-        topBar +
-        '">' +
-        '<div class="sheet-day-weekday" style="color:' +
+      var weekdaySpanHtml =
+        '<span class="sheet-day-weekday" style="color:' +
         dayColor +
         ';font-size:' +
         layout.dayNameSize +
         'pt;">' +
         escapeHtml(weekdayLabel) +
-        '</div>' +
-        '<div class="sheet-day-bottom">' +
+        '</span>';
+
+      var dateSpanHtml =
         '<span class="sheet-day-num-wrap">' +
         '<strong class="sheet-day-num" style="color:' +
         numColor +
@@ -234,18 +237,84 @@
         ';">' +
         escapeHtml(monthText) +
         '</span>' +
-        '</span>' +
-        (config.showHolidays && day.holiday
-          ? '<span class="sheet-holiday-tag" style="color:' +
-            theme.holidayText +
-            ';font-size:' +
-            (colCount >= 4 ? '6pt' : '6.6pt') +
-            ';">' +
-            escapeHtml(day.holiday) +
-            '</span>'
-          : '') +
-        '</div>' +
-        '</div>';
+        '</span>';
+
+      if (hLayout === 'inline-day-first' || hLayout === 'inline-num-first') {
+        var inlineContent =
+          hLayout === 'inline-day-first'
+            ? weekdaySpanHtml + dateSpanHtml
+            : dateSpanHtml + weekdaySpanHtml;
+        var holidaySubHtml =
+          config.showHolidays && day.holiday
+            ? '<div class="sheet-holiday-sub" style="color:' +
+              theme.holidayText +
+              ';text-align:' +
+              align +
+              ';">' +
+              escapeHtml(day.holiday) +
+              '</div>'
+            : '';
+
+        dayHeadersHtml +=
+          '<div class="sheet-day-head sheet-day-head-inline" style="background:' +
+          bg +
+          ';' +
+          borderRight +
+          topBar +
+          '">' +
+          '<div class="sheet-day-inline-row" style="justify-content:' +
+          justifyCss +
+          ';">' +
+          inlineContent +
+          '</div>' +
+          holidaySubHtml +
+          '</div>';
+      } else {
+        var holTagHtml =
+          config.showHolidays && day.holiday
+            ? '<span class="sheet-holiday-tag" style="color:' +
+              theme.holidayText +
+              ';font-size:' +
+              (colCount >= 4 ? '6pt' : '6.6pt') +
+              ';">' +
+              escapeHtml(day.holiday) +
+              '</span>'
+            : '';
+
+        var bottomRowInner =
+          align === 'right'
+            ? holTagHtml + dateSpanHtml
+            : dateSpanHtml + holTagHtml;
+        var bottomJustify =
+          align === 'center'
+            ? 'center'
+            : align === 'right'
+            ? (holTagHtml ? 'space-between' : 'flex-end')
+            : (holTagHtml ? 'space-between' : 'flex-start');
+
+        dayHeadersHtml +=
+          '<div class="sheet-day-head" style="background:' +
+          bg +
+          ';' +
+          borderRight +
+          topBar +
+          '">' +
+          '<div class="sheet-day-weekday" style="color:' +
+          dayColor +
+          ';font-size:' +
+          layout.dayNameSize +
+          'pt;text-align:' +
+          align +
+          ';">' +
+          escapeHtml(weekdayLabel) +
+          '</div>' +
+          '<div class="sheet-day-bottom" style="justify-content:' +
+          bottomJustify +
+          ';">' +
+          bottomRowInner +
+          '</div>' +
+          '</div>';
+      }
     }
 
     // Build grid body columns or rows

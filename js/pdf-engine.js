@@ -574,45 +574,179 @@
       var weekdayLabel = layout.dayNameUppercase
         ? day.weekdayName.toUpperCase()
         : day.weekdayName;
-
-      pdf.text(weekdayLabel, colX + 2.4, dayNameBaseline, {
-        font: 'F2',
-        size: layout.dayNameSize,
-        color: isFestive ? theme.holidayText : theme.accentText,
-        align: 'left',
-        maxWidth: layout.dayColW - 4.8
-      });
-
       var dayNumStr = String(day.dayNum);
-      pdf.text(dayNumStr, colX + 2.4, dayNumBaseline, {
-        font: 'F2',
-        size: layout.dayNumSize,
-        color: isFestive ? theme.holidayText : theme.dayNumText,
-        align: 'left'
-      });
-
-      var numW = measureTextMm(dayNumStr, layout.dayNumSize, 'F2', fam);
       var monthText = colCount === 1 ? day.monthName + ' ' + day.year : day.monthShort;
       var monthFontSize = colCount === 1 ? 9.0 : 8.0;
+      var dayColor = isFestive ? theme.holidayText : theme.accentText;
+      var numColor = isFestive ? theme.holidayText : theme.dayNumText;
+      var align = layout.dayHeaderAlign || 'left';
+      var hLayout = layout.dayHeaderLayout || 'stacked';
+      var hasHoliday = Boolean(config.showHolidays && day.holiday);
 
-      pdf.text(monthText, colX + 2.4 + numW + 1.5, dayNumBaseline - 0.2, {
-        font: 'F1',
-        size: monthFontSize,
-        color: theme.mutedText,
-        align: 'left'
-      });
+      if (hLayout === 'inline-day-first' || hLayout === 'inline-num-first') {
+        // Single-line header: e.g. "LUNEDÌ 30 Nov" or "30 Nov LUNEDÌ"
+        var dSize = layout.dayNameSize;
+        var nSize = layout.dayNumSize;
+        var mSize = monthFontSize;
+        var gapDate = 1.2;
+        var gapSep = 2.2;
+        var availW = layout.dayColW - 4.8;
 
-      if (config.showHolidays && day.holiday) {
-        var monthW2 = measureTextMm(monthText, monthFontSize, 'F1', fam);
-        var usedLeft = 2.4 + numW + 1.5 + monthW2 + 2.0;
-        var maxHolidayW = Math.max(10, layout.dayColW - usedLeft - 2.2);
-        pdf.text(day.holiday, colX + layout.dayColW - 2.2, dayNumBaseline - 0.2, {
-          font: 'F3',
-          size: colCount >= 4 ? 6.0 : 6.6,
-          color: theme.holidayText,
-          align: 'right',
-          maxWidth: maxHolidayW
+        var wDay = measureTextMm(weekdayLabel, dSize, 'F2', fam);
+        var wNum = measureTextMm(dayNumStr, nSize, 'F2', fam);
+        var wMon = measureTextMm(monthText, mSize, 'F1', fam);
+        var totalInlineW = wDay + wNum + wMon + gapDate + gapSep;
+
+        if (totalInlineW > availW && totalInlineW > 0) {
+          var shrink = availW / totalInlineW;
+          dSize *= shrink;
+          nSize *= shrink;
+          mSize *= shrink;
+          gapDate *= shrink;
+          gapSep *= shrink;
+          wDay = measureTextMm(weekdayLabel, dSize, 'F2', fam);
+          wNum = measureTextMm(dayNumStr, nSize, 'F2', fam);
+          wMon = measureTextMm(monthText, mSize, 'F1', fam);
+          totalInlineW = wDay + wNum + wMon + gapDate + gapSep;
+        }
+
+        var startX;
+        if (align === 'center') {
+          startX = colX + (layout.dayColW - totalInlineW) / 2;
+        } else if (align === 'right') {
+          startX = colX + layout.dayColW - 2.4 - totalInlineW;
+        } else {
+          startX = colX + 2.4;
+        }
+
+        var maxPt = Math.max(dSize, nSize);
+        var lineBaseline = hasHoliday
+          ? centeredBaseline(dy + dh * 0.40, maxPt)
+          : centeredBaseline(dy + dh / 2, maxPt);
+
+        var cx = startX;
+        if (hLayout === 'inline-day-first') {
+          pdf.text(weekdayLabel, cx, lineBaseline, {
+            font: 'F2',
+            size: dSize,
+            color: dayColor,
+            align: 'left'
+          });
+          cx += wDay + gapSep;
+          pdf.text(dayNumStr, cx, lineBaseline, {
+            font: 'F2',
+            size: nSize,
+            color: numColor,
+            align: 'left'
+          });
+          cx += wNum + gapDate;
+          pdf.text(monthText, cx, lineBaseline - 0.15, {
+            font: 'F1',
+            size: mSize,
+            color: theme.mutedText,
+            align: 'left'
+          });
+        } else {
+          pdf.text(dayNumStr, cx, lineBaseline, {
+            font: 'F2',
+            size: nSize,
+            color: numColor,
+            align: 'left'
+          });
+          cx += wNum + gapDate;
+          pdf.text(monthText, cx, lineBaseline - 0.15, {
+            font: 'F1',
+            size: mSize,
+            color: theme.mutedText,
+            align: 'left'
+          });
+          cx += wMon + gapSep;
+          pdf.text(weekdayLabel, cx, lineBaseline, {
+            font: 'F2',
+            size: dSize,
+            color: dayColor,
+            align: 'left'
+          });
+        }
+
+        if (hasHoliday) {
+          var holX =
+            align === 'center'
+              ? colX + layout.dayColW / 2
+              : align === 'right'
+              ? colX + layout.dayColW - 2.4
+              : colX + 2.4;
+          pdf.text(day.holiday, holX, dy + dh - 1.3, {
+            font: 'F3',
+            size: 6.0,
+            color: theme.holidayText,
+            align: align,
+            maxWidth: availW
+          });
+        }
+      } else {
+        // Classic 2-line stacked header (respecting left / center / right alignment)
+        var textAnchorX =
+          align === 'center'
+            ? colX + layout.dayColW / 2
+            : align === 'right'
+            ? colX + layout.dayColW - 2.4
+            : colX + 2.4;
+
+        pdf.text(weekdayLabel, textAnchorX, dayNameBaseline, {
+          font: 'F2',
+          size: layout.dayNameSize,
+          color: dayColor,
+          align: align,
+          maxWidth: layout.dayColW - 4.8
         });
+
+        var numW = measureTextMm(dayNumStr, layout.dayNumSize, 'F2', fam);
+        var monW = measureTextMm(monthText, monthFontSize, 'F1', fam);
+        var dateGroupW = numW + 1.5 + monW;
+        var dateStartX;
+        if (align === 'center') {
+          dateStartX = colX + (layout.dayColW - dateGroupW) / 2;
+        } else if (align === 'right') {
+          dateStartX = colX + layout.dayColW - 2.4 - dateGroupW;
+        } else {
+          dateStartX = colX + 2.4;
+        }
+
+        pdf.text(dayNumStr, dateStartX, dayNumBaseline, {
+          font: 'F2',
+          size: layout.dayNumSize,
+          color: numColor,
+          align: 'left'
+        });
+
+        pdf.text(monthText, dateStartX + numW + 1.5, dayNumBaseline - 0.2, {
+          font: 'F1',
+          size: monthFontSize,
+          color: theme.mutedText,
+          align: 'left'
+        });
+
+        if (hasHoliday) {
+          var maxHolW = Math.max(10, layout.dayColW - dateGroupW - 6.4);
+          if (align === 'right') {
+            pdf.text(day.holiday, colX + 2.2, dayNumBaseline - 0.2, {
+              font: 'F3',
+              size: colCount >= 4 ? 6.0 : 6.6,
+              color: theme.holidayText,
+              align: 'left',
+              maxWidth: maxHolW
+            });
+          } else {
+            pdf.text(day.holiday, colX + layout.dayColW - 2.2, dayNumBaseline - 0.2, {
+              font: 'F3',
+              size: colCount >= 4 ? 6.0 : 6.6,
+              color: theme.holidayText,
+              align: 'right',
+              maxWidth: maxHolW
+            });
+          }
+        }
       }
     }
 

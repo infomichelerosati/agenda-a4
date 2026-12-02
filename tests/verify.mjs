@@ -205,6 +205,28 @@ const dailyPdf = pdfEngine.generateAgendaPdf(dailyPages, { ...baseCfg, agendaTyp
 verifyPdfStructure(dailyPdf.ascii, 6, 'giornaliera 1 week');
 assert.equal((dailyPdf.ascii.match(/\(08:00\) Tj/g) || []).length, 6);
 
+// E. Single-line day headers (inline-num-first & inline-day-first, left/center/right)
+const inlineNumCfg = {
+  ...baseCfg,
+  dayHeaderLayout: 'inline-num-first',
+  dayHeaderAlign: 'right'
+};
+const inlineNumLayout = themes.computeLayout(inlineNumCfg, 1, 3);
+assert.equal(inlineNumLayout.dayHeaderLayout, 'inline-num-first');
+assert.equal(inlineNumLayout.dayHeaderAlign, 'right');
+assert.ok(inlineNumLayout.dayHeaderH < oddLayout.dayHeaderH, '1-line header should be more compact than 2-line');
+const inlineNumPdf = pdfEngine.generateAgendaPdf(frPages, inlineNumCfg);
+verifyPdfStructure(inlineNumPdf.ascii, 8, 'inline-num-first right');
+assert.ok(inlineNumPdf.ascii.includes('(LUNED\\314) Tj'), 'Missing LUNEDI in inline-num-first PDF');
+
+const inlineDayCfg = {
+  ...baseCfg,
+  dayHeaderLayout: 'inline-day-first',
+  dayHeaderAlign: 'left'
+};
+const inlineDayPdf = pdfEngine.generateAgendaPdf(frPages, inlineDayCfg);
+verifyPdfStructure(inlineDayPdf.ascii, 8, 'inline-day-first left');
+
 console.log(
-  `ALL CHECKS PASSED! Verified: 4 agenda types, custom colors, 3 font families, dynamic headers (${oddLayout.rowH.toFixed(2)} mm / ${largeHeaderLayout.rowH.toFixed(2)} mm), company branding, PDFs (8p, 2p, 4p, 6p).`
+  `ALL CHECKS PASSED! Verified: 4 agenda types, custom colors, 3 font families, 1-line/2-line aligned headers (${oddLayout.rowH.toFixed(2)} mm / ${inlineNumLayout.rowH.toFixed(2)} mm), company branding, PDFs (8p, 2p, 4p, 6p).`
 );
