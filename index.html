@@ -419,11 +419,57 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="print-container" aria-hidden="true"></div>
 
+  <style>
+    @media print { #openPrivacyBtn, #privacyModal { display: none !important; } }
+  </style>
+  <button type="button" id="openPrivacyBtn" style="position:fixed;bottom:10px;right:12px;z-index:900;background:rgba(15,23,42,0.82);color:#e2e8f0;border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:5px 12px;font-size:11px;cursor:pointer;backdrop-filter:blur(4px);box-shadow:0 2px 8px rgba(0,0,0,0.2);">Privacy &amp; Note Legali</button>
+
+  <div id="privacyModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.75);backdrop-filter:blur(4px);z-index:9999;align-items:center;justify-content:center;padding:16px;" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle">
+    <div style="background:#ffffff;color:#1e293b;border-radius:14px;max-width:480px;width:100%;max-height:85vh;display:flex;flex-direction:column;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);font-family:system-ui,-apple-system,sans-serif;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px;">
+        <h2 id="privacyModalTitle" style="margin:0;font-size:16px;font-weight:700;color:#0f172a;">Privacy &amp; Note Legali</h2>
+        <button type="button" id="closePrivacyIconBtn" style="background:none;border:none;color:#64748b;font-size:18px;cursor:pointer;" aria-label="Chiudi">✕</button>
+      </div>
+      <div style="overflow-y:auto;font-size:12.5px;line-height:1.55;color:#475569;padding-right:4px;">
+        <p style="margin:0 0 10px;"><strong>1. Titolare e Natura del Progetto (Art. 13 GDPR):</strong> <em>Agenda A4 Appuntamenti</em> è uno strumento web <strong>100% gratuito, senza pubblicità e senza fini di lucro</strong>, realizzato da <strong>Michele Rosati</strong>. Contatto: <a id="privacyEmailLink" href="#" style="color:#2563eb;text-decoration:underline;">caricamento...</a>.</p>
+        <p style="margin:0 0 10px;"><strong>2. Elaborazione 100% Locale:</strong> L'applicazione funziona interamente nel browser sul tuo dispositivo. Non richiede registrazione, non dispone di alcun server o database remoto e non utilizza cookie di profilazione, analytics né font o librerie CDN esterne. La generazione dei PDF e degli appuntamenti avviene esclusivamente in locale.</p>
+        <p style="margin:0 0 10px;"><strong>3. Archiviazione Locale sul Tuo Dispositivo:</strong> Le preferenze dell'agenda (<code>agenda_a4_prefs_v2</code> ed eventuale chiave precedente <code>agenda_a4_prefs_v1</code>) restano salvate esclusivamente nel <code>localStorage</code> del tuo dispositivo; nessun dato viene trasmesso all'esterno.</p>
+        <p style="margin:0 0 10px;"><strong>4. Hosting Statico:</strong> I file statici sono serviti tramite <strong>GitHub Pages</strong> (GitHub/Microsoft), che può registrare log tecnici standard di connessione (es. indirizzo IP) secondo la propria informativa.</p>
+        <p style="margin:0;"><strong>5. Diritti e Note Legali (Artt. 15–22 GDPR):</strong> Puoi azzerare in qualsiasi momento le preferenze salvate sul tuo dispositivo con il pulsante qui sotto o proporre reclamo al <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;">Garante per la protezione dei dati personali</a>. Strumento fornito così com'è (<em>as-is</em>).</p>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;">
+        <button type="button" id="resetLocalBtn" style="flex:1;padding:9px 12px;border-radius:8px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:12px;font-weight:700;cursor:pointer;">🗑️ Azzera dati locali</button>
+        <button type="button" id="closePrivacyBtn" style="padding:9px 18px;border-radius:8px;border:none;background:#0f172a;color:#ffffff;font-size:12px;font-weight:700;cursor:pointer;">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/holidays.js" defer></script>
   <script src="js/themes.js" defer></script>
   <script src="js/calendar.js" defer></script>
   <script src="js/pdf-engine.js" defer></script>
   <script src="js/preview.js" defer></script>
   <script src="js/app.js" defer></script>
+  <script>
+    (function () {
+      const addr = ['info.michele.rosati', 'gmail.com'].join('@');
+      const emailEl = document.getElementById('privacyEmailLink');
+      if (emailEl) { emailEl.href = 'mailto:' + addr; emailEl.textContent = addr; }
+      const modal = document.getElementById('privacyModal');
+      const openM = () => { modal.style.display = 'flex'; };
+      const closeM = () => { modal.style.display = 'none'; };
+      document.getElementById('openPrivacyBtn').addEventListener('click', openM);
+      document.getElementById('closePrivacyBtn').addEventListener('click', closeM);
+      document.getElementById('closePrivacyIconBtn').addEventListener('click', closeM);
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeM(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display === 'flex') closeM(); });
+      document.getElementById('resetLocalBtn').addEventListener('click', () => {
+        if (!confirm('Vuoi azzerare tutte le preferenze locali salvate in Agenda A4?')) return;
+        localStorage.removeItem('agenda_a4_prefs_v2');
+        localStorage.removeItem('agenda_a4_prefs_v1');
+        window.location.reload();
+      });
+    })();
+  </script>
 </body>
 </html>
